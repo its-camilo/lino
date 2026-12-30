@@ -1,0 +1,298 @@
+import { sql } from "drizzle-orm";
+import {
+  type AnyPgColumn,
+  boolean,
+  check,
+  date,
+  index,
+  integer,
+  jsonb,
+  numeric,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+// Esquema Drizzle. Las migraciones reales viven en drizzle/*.sql (fuente de verdad del DDL).
+// Mantén este archivo y el SQL sincronizados.
+
+const timestamps = {
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+};
+
+// Montos, saldos y tasas: numeric, leídos como texto decimal para no perder precisión.
+const money = (name: string) => numeric(name, { precision: 20, scale: 4 });
+
+// ---------- Better Auth (solo Google) ----------
+
+export const users = pgTable("users", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  emailVerified: boolean("email_verified").default(false).notNull(),
+  image: text("image"),
+  ...timestamps,
+});
+
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: text("id").primaryKey(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    token: text("token").notNull().unique(),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    ...timestamps,
+  },
+  (t) => [index("sessions_user_id_idx").on(t.userId)],
+);
+
+// Nombre SQL distinto de `accounts` (financiera) para evitar colisiones.
+export const authAccounts = pgTable(
+  "auth_accounts",
+  {
+    id: text("id").primaryKey(),
+    accountId: text("account_id").notNull(),
+    providerId: text("provider_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    idToken: text("id_token"),
+    accessTokenExpiresAt: timestamp("access_token_expires_at", { withTimezone: true }),
+    refreshTokenExpiresAt: timestamp("refresh_token_expires_at", { withTimezone: true }),
+    scope: text("scope"),
+    password: text("password"),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("auth_accounts_provider_account_uq").on(t.providerId, t.accountId),
+    index("auth_accounts_user_id_idx").on(t.userId),
+  ],
+);
+
+export const verifications = pgTable(
+  "verifications",
+  {
+    id: text("id").primaryKey(),
+    identifier: text("identifier").notNull(),
+    value: text("value").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    ...timestamps,
+  },
+  (t) => [index("verifications_identifier_idx").on(t.identifier)],
+);
+
+// ---------- Ajustes de usuario ----------
+
+export const userSettings = pgTable(
+  "user_settings",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    displayName: text("display_name"),
+    avatarUrl: text("avatar_url"),
+    nativeCurrency: text("native_currency").default("COP").notNull(),
+    theme: text("theme").default("claro").notNull(),
+    hideBalances: boolean("hide_balances").default(false).notNull(),
+    aiConfirmWrites: boolean("ai_confirm_writes").default(true).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [check("user_settings_theme_check", sql`${t.theme} IN ('claro', 'oscuro', 'buckme')`)],
+);
+
+// ---------- Cuentas (árbol) ----------
+
+export const accounts = pgTable(
+  "accounts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    parentId: uuid("parent_id").references((): AnyPgColumn => accounts.id),
+    name: text("name").notNull(),
+    kind: text("kind").notNull(),
+    institution: text("institution"),
+    currency: text("currency").default("COP").notNull(),
+    ownBalance: money("own_balance").default("0").notNull(),
+    syncSource: text("sync_source").default("manual").notNull(),
+    externalRef: text("external_ref"),
+    creditLimit: money("credit_limit"),
+    currentDebt: money("current_debt"),
+    cardType: text("card_type"),
+    billingDay: integer("billing_day"),
+    dueDay: integer("due_day"),
+    isLiability: boolean("is_liability").default(false).notNull(),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    index("accounts_user_parent_idx").on(t.userId, t.parentId),
+    check(
+      "accounts_kind_check",
+      sql`${t.kind} IN ('cash', 'bank', 'virtual', 'cajita', 'cdt', 'broker', 'portfolio', 'crypto', 'credit_card', 'loan')`,
+    ),
+    check("accounts_billing_day_check", sql`${t.billingDay} IS NULL OR ${t.billingDay} BETWEEN 1 AND 31`),
+    check("accounts_due_day_check", sql`${t.dueDay} IS NULL OR ${t.dueDay} BETWEEN 1 AND 31`),
+  ],
+);
+
+// Detalle de nodos tipo CDT. La cuenta padre es la cuenta o cajita donde vive el CDT.
+export const cdts = pgTable(
+  "cdts",
+  {
+    accountId: uuid("account_id")
+      .primaryKey()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    principal: money("principal").notNull(),
+    annualRateEa: numeric("annual_rate_ea", { precision: 10, scale: 6 }).notNull(),
+    termDays: integer("term_days").notNull(),
+    startDate: date("start_date", { mode: "string" }).notNull(),
+    maturityDate: date("maturity_date", { mode: "string" }).notNull(),
+    withholdingTaxRate: numeric("withholding_tax_rate", { precision: 10, scale: 6 }).default("0.04").notNull(),
+    status: text("status").default("active").notNull(),
+  },
+  (t) => [
+    check("cdts_status_check", sql`${t.status} IN ('active', 'matured', 'cancelled')`),
+    check("cdts_dates_check", sql`${t.maturityDate} > ${t.startDate}`),
+  ],
+);
+
+// ---------- Tipos de cambio (globales, sin RLS) ----------
+
+export const fxRates = pgTable(
+  "fx_rates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    date: date("date", { mode: "string" }).notNull(),
+    baseCurrency: text("base_currency").notNull(),
+    quoteCurrency: text("quote_currency").notNull(),
+    rate: numeric("rate", { precision: 20, scale: 6 }).notNull(),
+    source: text("source").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("fx_rates_date_pair_uq").on(t.date, t.baseCurrency, t.quoteCurrency)],
+);
+
+// ---------- Movimientos ----------
+
+export const transactions = pgTable(
+  "transactions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    amount: money("amount").notNull(),
+    currency: text("currency").notNull(),
+    fxRateToNative: numeric("fx_rate_to_native", { precision: 20, scale: 6 }),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+    description: text("description"),
+    category: text("category"),
+    fromAccountId: uuid("from_account_id").references(() => accounts.id),
+    toAccountId: uuid("to_account_id").references(() => accounts.id),
+    counterparty: text("counterparty"),
+    supportUrl: text("support_url"),
+    taxCategory: text("tax_category"),
+    transferGroupId: uuid("transfer_group_id"),
+    source: text("source").default("manual").notNull(),
+    externalId: text("external_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    // Evita importar dos veces el mismo movimiento de una integración.
+    uniqueIndex("transactions_source_external_uq")
+      .on(t.userId, t.source, t.externalId)
+      .where(sql`${t.externalId} IS NOT NULL`),
+    check(
+      "transactions_type_check",
+      sql`${t.type} IN ('income', 'expense', 'transfer', 'yield', 'fee', 'valuation_adjustment')`,
+    ),
+  ],
+);
+
+// ---------- Snapshots ----------
+
+export const dailySnapshots = pgTable(
+  "daily_snapshots",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    date: date("date", { mode: "string" }).notNull(),
+    nativeCurrency: text("native_currency").notNull(),
+    grossBalance: money("gross_balance").notNull(),
+    totalDebt: money("total_debt").notNull(),
+    netWorth: money("net_worth").notNull(),
+    availableCredit: money("available_credit").notNull(),
+    buyingPower: money("buying_power").notNull(),
+    netExternalFlow: money("net_external_flow").default("0").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("daily_snapshots_user_date_uq").on(t.userId, t.date)],
+);
+
+export const dailyAccountSnapshots = pgTable(
+  "daily_account_snapshots",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    date: date("date", { mode: "string" }).notNull(),
+    ownBalanceLocal: money("own_balance_local").notNull(),
+    subtreeBalanceNative: money("subtree_balance_native").notNull(),
+    currency: text("currency").notNull(),
+    fxRate: numeric("fx_rate", { precision: 20, scale: 6 }).notNull(),
+    externalFlowLocal: money("external_flow_local").default("0").notNull(),
+    internalFlowLocal: money("internal_flow_local").default("0").notNull(),
+  },
+  (t) => [uniqueIndex("daily_account_snapshots_user_account_date_uq").on(t.userId, t.accountId, t.date)],
+);
+
+// ---------- Auditoría ----------
+
+export const auditLogs = pgTable(
+  "audit_logs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    actorType: text("actor_type").notNull(),
+    actorLabel: text("actor_label"),
+    toolName: text("tool_name"),
+    entityType: text("entity_type").notNull(),
+    entityId: text("entity_id"),
+    beforeJson: jsonb("before_json"),
+    afterJson: jsonb("after_json"),
+    idempotencyKey: text("idempotency_key"),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    revertedAt: timestamp("reverted_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    // Una escritura idempotente solo se registra una vez por usuario.
+    uniqueIndex("audit_logs_user_idempotency_uq")
+      .on(t.userId, t.idempotencyKey)
+      .where(sql`${t.idempotencyKey} IS NOT NULL`),
+    check("audit_logs_actor_type_check", sql`${t.actorType} IN ('ui', 'gemini_assistant', 'mcp_client')`),
+  ],
+);
