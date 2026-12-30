@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verificar monorepo
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: lino
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # La versión de pnpm sale del campo packageManager de package.json.
+      - name: Instalar pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Instalar Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Pruebas
+        run: pnpm test
+
+      - name: Tokens generados al día
+        run: |
+          pnpm tokens:generate
+          git diff --exit-code -- packages/design-tokens/generated
+
+      - name: Migraciones contra Postgres 18
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/lino
+        run: pnpm --filter @lino/db db:migrate
+
+      # Sin DATABASE_URL ni credenciales: el build no debe necesitarlas.
+      - name: Build
+        run: pnpm build
+
+      - name: Escaneo de secretos
+        run: |
+          set -uo pipefail
+          patterns='-----BEGIN ([A-Z]+ )?PRIVATE KEY-----|AKIA[0-9A-Z]{16}|GOCSPX-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{36}|xox[baprs]-[A-Za-z0-9-]{10,}|postgres(ql)?://[^:[:space:]]+:[^@[:space:]]+@[^[:space:]]+'
+          # Excluidos: el lockfile y este workflow (que usa la contraseña local del servicio de Postgres).
+          if git grep -I -n -E "$patterns" -- . ':!pnpm-lock.yaml' ':!.github/workflows/ci.yml'; then
+            echo "Se encontró un posible secreto en el repo. Revísalo antes de subir cambios."
+            exit 1
+          fi
+          echo "Sin secretos detectados."

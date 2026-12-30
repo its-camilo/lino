@@ -15,12 +15,12 @@ Lino es una app de finanzas personales para web e iOS. Cuentas con árbol de pro
 
 ```text
 apps/
-  web/            Web y API (próximo paso)
+  web/            Web, API y cron (Next.js App Router, M1)
 packages/
   contracts/      Esquemas Zod y tipos compartidos
   core/           Núcleo: cuentas, FX, snapshots, auditoría
   modules/        Módulos de dominio (cuentas, inicio, análisis, renta, ...)
-  db/             Drizzle, migraciones y RLS (próximo paso)
+  db/             Drizzle, migraciones y RLS
   design-tokens/  Tokens de marca y generador de CSS y SwiftUI
 ```
 
@@ -35,6 +35,8 @@ cp .env.example .env.local   # completa los valores localmente
 pnpm tokens:generate         # regenera los tokens de marca
 pnpm typecheck
 ```
+
+Para correr la web con datos reales, define en `.env.local` las variables de `.env.example` y aplica las migraciones con `pnpm --filter @lino/db db:migrate`.
 
 Los scripts `dev`, `build`, `lint`, `test`, `db:generate` y `db:migrate` ejecutan el mismo comando en cada paquete que lo defina.
 

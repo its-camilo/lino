@@ -25,8 +25,20 @@ export const RateSchema = NonNegativeDecimalSchema.refine((v) => Number(v) <= 1,
 // ---------- Preferencias y periodos ----------
 
 export const ThemeSchema = z.enum(["claro", "oscuro", "buckme"]);
+// Monedas nativas elegibles en M1.
+export const NativeCurrencySchema = z.enum(["COP", "USD"]);
 export const PeriodKeySchema = z.enum(["1S", "1M", "MTD", "1A", "YTD", "custom"]);
 export const DataSourceSchema = z.enum(["manual", "binance", "ibkr"]);
+
+export const OverviewQuerySchema = z
+  .object({
+    period: PeriodKeySchema.default("1M"),
+    from: DateOnlySchema.optional(),
+    to: DateOnlySchema.optional(),
+  })
+  .refine((q) => q.period !== "custom" || (q.from !== undefined && q.to !== undefined), {
+    message: "El periodo personalizado requiere from y to",
+  });
 
 // ---------- Cuentas ----------
 
@@ -67,7 +79,13 @@ const AccountInputFields = z.strictObject({
   institution: z.string().trim().min(1).max(120).nullish(),
   currency: CurrencyCodeSchema,
   isLiability: z.boolean().optional(),
+  // Saldo propio en moneda de la cuenta. Para pasivos se usa currentDebt.
+  ownBalance: DecimalSchema.optional(),
+  currentDebt: NonNegativeDecimalSchema.optional(),
   creditLimit: NonNegativeDecimalSchema.nullish(),
+  cardType: z.string().trim().min(1).max(120).nullish(),
+  billingDay: z.number().int().min(1).max(31).nullish(),
+  dueDay: z.number().int().min(1).max(31).nullish(),
   cdt: CdtDetailSchema.optional(),
 });
 
@@ -79,7 +97,12 @@ export const AccountSchema = z.object({
   institution: z.string().nullable(),
   currency: CurrencyCodeSchema,
   isLiability: z.boolean(),
+  ownBalance: DecimalSchema,
+  currentDebt: NonNegativeDecimalSchema.nullable(),
   creditLimit: NonNegativeDecimalSchema.nullable(),
+  cardType: z.string().nullable(),
+  billingDay: z.number().int().nullable(),
+  dueDay: z.number().int().nullable(),
   source: DataSourceSchema,
   externalRef: z.string().nullable(),
   archivedAt: DateTimeSchema.nullable(),
@@ -100,6 +123,12 @@ export const CreateAccountInputSchema = AccountInputFields.extend({
 });
 
 export const UpdateAccountInputSchema = AccountInputFields.partial().extend({
+  id: IdSchema,
+  idempotencyKey: IdempotencyKeySchema,
+});
+
+// Archivar una cuenta: soft delete. El DELETE lleva la clave de idempotencia en el cuerpo.
+export const ArchiveAccountInputSchema = z.strictObject({
   id: IdSchema,
   idempotencyKey: IdempotencyKeySchema,
 });
@@ -164,6 +193,10 @@ export const CreateTransactionInputSchema = z
     }
   });
 
+export const TransactionsQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+
 // ---------- FX, snapshots y ajustes ----------
 
 export const FxRateSchema = z.object({
@@ -193,7 +226,7 @@ export const DailySnapshotSchema = z.object({
 const userSettingsFields = {
   displayName: z.string().trim().min(1).max(120).nullable(),
   avatarUrl: z.url().nullable(),
-  nativeCurrency: CurrencyCodeSchema,
+  nativeCurrency: NativeCurrencySchema,
   theme: ThemeSchema,
   hideBalances: z.boolean(),
   aiConfirmWrites: z.boolean(),
@@ -237,3 +270,7 @@ export type FxRate = z.infer<typeof FxRateSchema>;
 export type DailySnapshot = z.infer<typeof DailySnapshotSchema>;
 export type UserSettings = z.infer<typeof UserSettingsSchema>;
 export type UpdateUserSettingsInput = z.infer<typeof UpdateUserSettingsInputSchema>;
+export type OverviewQuery = z.infer<typeof OverviewQuerySchema>;
+export type ArchiveAccountInput = z.infer<typeof ArchiveAccountInputSchema>;
+export type TransactionsQuery = z.infer<typeof TransactionsQuerySchema>;
+export type NativeCurrency = z.infer<typeof NativeCurrencySchema>;
