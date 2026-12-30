@@ -1,0 +1,26 @@
+{
+  "name": "@lino/db",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Esquema Drizzle, migraciones SQL y RLS de Lino (Neon Postgres).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "db:migrate": "tsx src/migrate.ts"
+  },
+  "dependencies": {
+    "@lino/contracts": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "drizzle-kit": "^0.31.11",
+    "tsx": "^4.23.18",
+    "typescript": "^5.9.3"
+  }
+}
