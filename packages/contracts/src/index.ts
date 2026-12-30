@@ -1,0 +1,239 @@
+import { z } from "zod";
+
+// Contratos compartidos (web, API, MCP, iOS).
+// Montos, tasas y FX van como texto decimal para no perder precisión (numeric en Postgres).
+// Las tasas son fracciones: 0.105 equivale a 10,5 % E.A.
+
+// ---------- Primitivos ----------
+
+export const IdSchema = z.uuid();
+export const DateOnlySchema = z.iso.date();
+export const DateTimeSchema = z.iso.datetime();
+export const IdempotencyKeySchema = z.string().min(8).max(128);
+
+// Código ISO 4217 de 3 letras. COP y USD son los usados en M1.
+export const CurrencyCodeSchema = z.string().regex(/^[A-Z]{3}$/, "Código de moneda ISO 4217 de 3 letras");
+
+const DECIMAL = /^-?\d+(\.\d+)?$/;
+const NON_NEGATIVE_DECIMAL = /^\d+(\.\d+)?$/;
+
+export const DecimalSchema = z.string().regex(DECIMAL, "Número decimal inválido");
+export const NonNegativeDecimalSchema = z.string().regex(NON_NEGATIVE_DECIMAL, "Número decimal no negativo");
+export const PositiveDecimalSchema = NonNegativeDecimalSchema.refine((v) => Number(v) > 0, "Debe ser mayor que cero");
+export const RateSchema = NonNegativeDecimalSchema.refine((v) => Number(v) <= 1, "La tasa debe estar entre 0 y 1");
+
+// ---------- Preferencias y periodos ----------
+
+export const ThemeSchema = z.enum(["claro", "oscuro", "buckme"]);
+export const PeriodKeySchema = z.enum(["1S", "1M", "MTD", "1A", "YTD", "custom"]);
+export const DataSourceSchema = z.enum(["manual", "binance", "ibkr"]);
+
+// ---------- Cuentas ----------
+
+export const AccountKindSchema = z.enum([
+  "cash",
+  "bank",
+  "virtual",
+  "cajita",
+  "cdt",
+  "broker",
+  "portfolio",
+  "crypto",
+  "credit_card",
+  "loan",
+]);
+
+export const CdtStatusSchema = z.enum(["active", "matured", "cancelled"]);
+
+export const CdtDetailSchema = z
+  .object({
+    principal: PositiveDecimalSchema,
+    annualRateEa: RateSchema,
+    termDays: z.number().int().positive(),
+    startDate: DateOnlySchema,
+    maturityDate: DateOnlySchema,
+    withholdingTaxRate: RateSchema,
+    status: CdtStatusSchema,
+  })
+  .refine((cdt) => cdt.maturityDate > cdt.startDate, {
+    message: "El vencimiento debe ser posterior al inicio",
+    path: ["maturityDate"],
+  });
+
+const AccountInputFields = z.strictObject({
+  name: z.string().trim().min(1).max(120),
+  kind: AccountKindSchema,
+  parentId: IdSchema.nullish(),
+  institution: z.string().trim().min(1).max(120).nullish(),
+  currency: CurrencyCodeSchema,
+  isLiability: z.boolean().optional(),
+  creditLimit: NonNegativeDecimalSchema.nullish(),
+  cdt: CdtDetailSchema.optional(),
+});
+
+export const AccountSchema = z.object({
+  id: IdSchema,
+  name: z.string(),
+  kind: AccountKindSchema,
+  parentId: IdSchema.nullable(),
+  institution: z.string().nullable(),
+  currency: CurrencyCodeSchema,
+  isLiability: z.boolean(),
+  creditLimit: NonNegativeDecimalSchema.nullable(),
+  source: DataSourceSchema,
+  externalRef: z.string().nullable(),
+  archivedAt: DateTimeSchema.nullable(),
+  cdt: CdtDetailSchema.nullable(),
+});
+
+// Escrituras: idempotencyKey es obligatoria (spec 7.3).
+// Un nodo de tipo cdt exige su detalle; los demás tipos no lo llevan.
+export const CreateAccountInputSchema = AccountInputFields.extend({
+  idempotencyKey: IdempotencyKeySchema,
+}).superRefine((input, ctx) => {
+  if (input.kind === "cdt" && !input.cdt) {
+    ctx.addIssue({ code: "custom", message: "Una cuenta tipo cdt requiere su detalle", path: ["cdt"] });
+  }
+  if (input.kind !== "cdt" && input.cdt) {
+    ctx.addIssue({ code: "custom", message: "Solo una cuenta tipo cdt lleva detalle de CDT", path: ["cdt"] });
+  }
+});
+
+export const UpdateAccountInputSchema = AccountInputFields.partial().extend({
+  id: IdSchema,
+  idempotencyKey: IdempotencyKeySchema,
+});
+
+// ---------- Movimientos ----------
+
+export const TransactionTypeSchema = z.enum([
+  "income",
+  "expense",
+  "transfer",
+  "yield",
+  "fee",
+  "valuation_adjustment",
+]);
+
+const TransactionFields = {
+  type: TransactionTypeSchema,
+  amount: DecimalSchema,
+  currency: CurrencyCodeSchema,
+  fxRateToNative: PositiveDecimalSchema.nullable(),
+  occurredAt: DateTimeSchema,
+  description: z.string().trim().min(1).max(280).nullable(),
+  category: z.string().trim().min(1).max(80).nullable(),
+  fromAccountId: IdSchema.nullable(),
+  toAccountId: IdSchema.nullable(),
+  counterparty: z.string().trim().min(1).max(160).nullable(),
+  supportUrl: z.url().nullable(),
+  taxCategory: z.string().trim().min(1).max(80).nullable(),
+};
+
+export const TransactionSchema = z.object({
+  id: IdSchema,
+  ...TransactionFields,
+  transferGroupId: IdSchema.nullable(),
+  source: DataSourceSchema,
+  externalId: z.string().nullable(),
+});
+
+// Monto positivo salvo en ajustes de valoración, que pueden ser negativos.
+export const CreateTransactionInputSchema = z
+  .strictObject({
+    idempotencyKey: IdempotencyKeySchema,
+    type: TransactionTypeSchema,
+    amount: DecimalSchema,
+    currency: CurrencyCodeSchema,
+    fxRateToNative: PositiveDecimalSchema.nullish(),
+    occurredAt: DateTimeSchema,
+    description: z.string().trim().min(1).max(280).nullish(),
+    category: z.string().trim().min(1).max(80).nullish(),
+    fromAccountId: IdSchema.nullish(),
+    toAccountId: IdSchema.nullish(),
+    counterparty: z.string().trim().min(1).max(160).nullish(),
+    supportUrl: z.url().nullish(),
+    taxCategory: z.string().trim().min(1).max(80).nullish(),
+  })
+  .superRefine((input, ctx) => {
+    if (input.type !== "valuation_adjustment" && Number(input.amount) <= 0) {
+      ctx.addIssue({ code: "custom", message: "El monto debe ser mayor que cero", path: ["amount"] });
+    }
+    if (input.fromAccountId && input.fromAccountId === input.toAccountId) {
+      ctx.addIssue({ code: "custom", message: "Origen y destino deben ser cuentas distintas", path: ["toAccountId"] });
+    }
+  });
+
+// ---------- FX, snapshots y ajustes ----------
+
+export const FxRateSchema = z.object({
+  date: DateOnlySchema,
+  baseCurrency: CurrencyCodeSchema,
+  quoteCurrency: CurrencyCodeSchema,
+  rate: PositiveDecimalSchema,
+  source: z.string().min(1),
+});
+
+// Fila de la TRM oficial (datos.gov.co, dataset ceyp-9c7c). `valor` son COP por USD.
+export const DatosGovTrmRowSchema = z.object({
+  valor: PositiveDecimalSchema,
+  vigenciadesde: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?$/, "Fecha de vigencia inválida"),
+});
+
+export const DailySnapshotSchema = z.object({
+  date: DateOnlySchema,
+  grossBalance: DecimalSchema,
+  totalDebt: DecimalSchema,
+  netWorth: DecimalSchema,
+  availableCredit: DecimalSchema,
+  buyingPower: DecimalSchema,
+  netExternalFlow: DecimalSchema,
+});
+
+const userSettingsFields = {
+  displayName: z.string().trim().min(1).max(120).nullable(),
+  avatarUrl: z.url().nullable(),
+  nativeCurrency: CurrencyCodeSchema,
+  theme: ThemeSchema,
+  hideBalances: z.boolean(),
+  aiConfirmWrites: z.boolean(),
+};
+
+export const UserSettingsSchema = z.object(userSettingsFields);
+
+export const UpdateUserSettingsInputSchema = z
+  .strictObject(userSettingsFields)
+  .partial()
+  .extend({ idempotencyKey: IdempotencyKeySchema });
+
+// ---------- Módulos ----------
+
+export const ModuleIdSchema = z.enum(["cuentas", "inicio", "analisis", "renta", "integraciones", "perfil", "asistente"]);
+export type ModuleId = z.infer<typeof ModuleIdSchema>;
+
+export interface ModuleManifest {
+  id: ModuleId;
+  name: string;
+  // Variable de entorno que activa o apaga el módulo, p. ej. MODULE_RENTA.
+  flagEnv: `MODULE_${Uppercase<ModuleId>}`;
+  enabledByDefault: boolean;
+  navItem?: { label: string; href: string };
+}
+
+// ---------- Tipos inferidos ----------
+
+export type Theme = z.infer<typeof ThemeSchema>;
+export type PeriodKey = z.infer<typeof PeriodKeySchema>;
+export type CurrencyCode = z.infer<typeof CurrencyCodeSchema>;
+export type AccountKind = z.infer<typeof AccountKindSchema>;
+export type CdtDetail = z.infer<typeof CdtDetailSchema>;
+export type Account = z.infer<typeof AccountSchema>;
+export type CreateAccountInput = z.infer<typeof CreateAccountInputSchema>;
+export type UpdateAccountInput = z.infer<typeof UpdateAccountInputSchema>;
+export type TransactionType = z.infer<typeof TransactionTypeSchema>;
+export type Transaction = z.infer<typeof TransactionSchema>;
+export type CreateTransactionInput = z.infer<typeof CreateTransactionInputSchema>;
+export type FxRate = z.infer<typeof FxRateSchema>;
+export type DailySnapshot = z.infer<typeof DailySnapshotSchema>;
+export type UserSettings = z.infer<typeof UserSettingsSchema>;
+export type UpdateUserSettingsInput = z.infer<typeof UpdateUserSettingsInputSchema>;

@@ -1,0 +1,74 @@
+/* Generado por packages/design-tokens/generate.mjs. No editar a mano. Fuente: tokens.json */
+
+:root,
+[data-theme="claro"] {
+  color-scheme: light;
+  --lino-bg-base: #FAF6F0;
+  --lino-bg-surface: #FFFFFF;
+  --lino-bg-surface-2: #F3ECE2;
+  --lino-bg-sidebar: #F4EEE5;
+  --lino-text-primary: #0B1626;
+  --lino-text-secondary: #55637A;
+  --lino-border-default: #EADFCF;
+  --lino-accent: #9C4C19;
+  --lino-status-positive: #0B5130;
+  --lino-status-negative: #D11F36;
+  --lino-chart-saldo: #0B1626;
+  --lino-chart-neto-deudas: #C2703A;
+  --lino-chart-poder-compra: #0E7C9A;
+  --lino-radius-card: 12px;
+  --lino-radius-button: 10px;
+  --lino-font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+[data-theme="oscuro"] {
+  color-scheme: dark;
+  --lino-bg-base: #060B14;
+  --lino-bg-surface: #0E1726;
+  --lino-bg-surface-2: #16233A;
+  --lino-bg-sidebar: #0A1220;
+  --lino-text-primary: #E8EEF7;
+  --lino-text-secondary: #93A3BA;
+  --lino-border-default: #22324A;
+  --lino-accent: #E8A066;
+  --lino-status-positive: #6EE7B0;
+  --lino-status-negative: #F25C5C;
+  --lino-chart-saldo: #E8EEF7;
+  --lino-chart-neto-deudas: #E8A066;
+  --lino-chart-poder-compra: #3DDCFF;
+  --lino-radius-card: 12px;
+  --lino-radius-button: 10px;
+  --lino-font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+[data-theme="buckme"] {
+  color-scheme: light;
+  --lino-bg-base: #EFE4D8;
+  --lino-bg-surface: #F8F1E8;
+  --lino-bg-surface-2: #D7CCC2;
+  --lino-bg-sidebar: #E8DCCF;
+  --lino-text-primary: #231B12;
+  --lino-text-secondary: #5A534A;
+  --lino-border-default: #D3C9BD;
+  --lino-accent: #5F2BA1;
+  --lino-status-positive: #0B5130;
+  --lino-status-negative: #A3201A;
+  --lino-chart-saldo: #231B12;
+  --lino-chart-neto-deudas: #5B109C;
+  --lino-chart-poder-compra: #9C3A70;
+  --lino-hero-gradiente-inicio: #8E45C4;
+  --lino-hero-gradiente-fin: #5F2BA1;
+  --lino-hero-texto: #F2E9E1;
+  --lino-hero-positivo: #CFF8E0;
+  --lino-hero-linea-saldo: #F2E9E1;
+  --lino-hero-linea-neto-deudas: #E3CCF7;
+  --lino-hero-linea-poder-compra: #FFD9A8;
+  --lino-texto-sobre-acento: #F7F0E8;
+  --lino-logo-fondo: #3C1A66;
+  --lino-logo-barras-1: #A77BD6;
+  --lino-logo-barras-2: #C9A6E8;
+  --lino-logo-barras-3: #EFE4D8;
+  --lino-radius-card: 22px;
+  --lino-radius-button: 999px;
+  --lino-font-family: "Nunito", ui-rounded, system-ui, sans-serif;
+}

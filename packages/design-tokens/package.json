@@ -1,0 +1,14 @@
+{
+  "name": "@lino/design-tokens",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Tokens de marca Lino: fuente única tokens.json y generación de CSS y SwiftUI.",
+  "scripts": {
+    "generate": "node generate.mjs"
+  },
+  "exports": {
+    "./tokens.json": "./tokens.json",
+    "./tokens.css": "./generated/tokens.css"
+  }
+}
