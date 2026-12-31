@@ -1,5 +1,5 @@
 // Formas de respuesta de la API. Las usan el servidor y los componentes cliente.
-import type { Account, McpTokenDto, PendingWriteDto, Transaction, UserSettings } from "@lino/contracts";
+import type { Account, CurrencyCode, IntegrationProvider, McpTokenDto, PendingWriteDto, Transaction, UserSettings } from "@lino/contracts";
 import type { AccountTreeSummary, ForecastResult, VariationResult } from "@lino/core";
 
 export interface AccountTreeNodeDto extends Account {
@@ -53,4 +53,21 @@ export interface RevertAuditResponse {
   result: { revertedAuditId: string; revertedToolName: string | null };
   replayed: boolean;
   auditLogId: string;
+}
+
+// Resultado de "Probar conexión": saldos leídos del proveedor. No se guarda nada en Lino.
+export interface IntegrationPreviewDto {
+  provider: IntegrationProvider;
+  warnings: string[];
+  accounts: Array<{
+    name: string;
+    currency: CurrencyCode;
+    ownBalance: string;
+    holdings: Array<{ assetSymbol: string; quantity: string; currency: CurrencyCode; valueLocal: string | null }>;
+  }>;
+}
+
+export interface IntegrationDeleteResultDto {
+  provider: IntegrationProvider;
+  archivedAccounts: number;
 }

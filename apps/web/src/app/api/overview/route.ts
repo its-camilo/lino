@@ -18,7 +18,7 @@ export async function GET(request: Request) {
     const body = await withUserContext(getDb(), user.id, async (tx) => {
       const settings = await getSettings(tx, user.id, { name: user.name, image: user.image });
       const nativeCurrency = NativeCurrencySchema.parse(settings.nativeCurrency);
-      return buildOverview(tx, query, nativeCurrency, new Date().toISOString());
+      return buildOverview(tx, user.id, query, nativeCurrency, new Date().toISOString());
     });
     return NextResponse.json(body);
   } catch (error) {

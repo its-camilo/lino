@@ -350,7 +350,8 @@ export const RevertAuditEntryInputSchema = z.strictObject({
   idempotencyKey: IdempotencyKeySchema,
 });
 
-export const AuditActorTypeSchema = z.enum(["ui", "gemini_assistant", "mcp_client"]);
+// "system": sincronizaciones del cron nocturno, sin usuario presente.
+export const AuditActorTypeSchema = z.enum(["ui", "gemini_assistant", "mcp_client", "system"]);
 
 export const AuditLogDtoSchema = z.object({
   id: IdSchema,
@@ -472,3 +473,87 @@ export const OAuthGrantDtoSchema = z.object({
 });
 
 export type OAuthGrantDto = z.infer<typeof OAuthGrantDtoSchema>;
+
+// ---------- Integraciones de solo lectura (M3) ----------
+
+export const IntegrationProviderSchema = z.enum(["binance", "ibkr"]);
+export type IntegrationProvider = z.infer<typeof IntegrationProviderSchema>;
+
+// Binance: solo claves con Enable Reading. Lino rechaza cualquier permiso de escritura.
+export const SaveBinanceInputSchema = z.strictObject({
+  apiKey: z.string().trim().min(16).max(256),
+  apiSecret: z.string().trim().min(16).max(256),
+  idempotencyKey: IdempotencyKeySchema,
+});
+
+// IBKR: token del Flex Web Service y Query ID. El vencimiento del token es opcional.
+export const SaveIbkrInputSchema = z.strictObject({
+  token: z.string().trim().min(8).max(256),
+  queryId: z.string().trim().regex(/^\d{1,20}$/, "El Query ID son solo dígitos"),
+  expiresAt: DateOnlySchema.nullish(),
+  idempotencyKey: IdempotencyKeySchema,
+});
+
+export const DeleteIntegrationInputSchema = z.strictObject({ idempotencyKey: IdempotencyKeySchema });
+
+// Renombrar un portafolio sincronizado (IBKR). El nombre queda fijo en las siguientes sincronizaciones.
+export const RenameIntegrationAccountInputSchema = z.strictObject({
+  name: z.string().trim().min(1).max(80),
+  idempotencyKey: IdempotencyKeySchema,
+});
+
+export const SyncIntegrationInputSchema = z.strictObject({
+  provider: IntegrationProviderSchema,
+  idempotencyKey: IdempotencyKeySchema,
+});
+
+// Estado de un proveedor para la UI y el MCP. Nunca incluye el payload ni las claves completas.
+export const IntegrationStatusDtoSchema = z.object({
+  provider: IntegrationProviderSchema,
+  configured: z.boolean(),
+  keyHint: z.string().nullable(),
+  status: z.enum(["ok", "error"]).nullable(),
+  lastSyncAt: DateTimeSchema.nullable(),
+  lastError: z.string().nullable(),
+  expiresAt: DateOnlySchema.nullable(),
+  // true si el token IBKR vence en 30 días o menos (también si ya venció).
+  expiresSoon: z.boolean(),
+});
+
+export const HoldingDtoSchema = z.object({
+  assetSymbol: z.string(),
+  quantity: DecimalSchema,
+  priceUsd: DecimalSchema.nullable(),
+  valueUsd: DecimalSchema.nullable(),
+  valueNative: DecimalSchema.nullable(),
+  currency: z.string().nullable(),
+  source: DataSourceSchema,
+});
+
+export const SyncResultDtoSchema = z.object({
+  provider: IntegrationProviderSchema,
+  accounts: z.number().int().nonnegative(),
+  holdings: z.number().int().nonnegative(),
+  archivedAccounts: z.number().int().nonnegative(),
+  warnings: z.array(z.string()),
+  syncedAt: DateTimeSchema,
+});
+
+// Cuenta sincronizada que el usuario puede renombrar (portafolios de IBKR).
+export const IntegrationAccountDtoSchema = z.object({
+  id: IdSchema,
+  externalRef: z.string().nullable(),
+  name: z.string(),
+  nameCustom: z.boolean(),
+  currency: CurrencyCodeSchema,
+  ownBalance: DecimalSchema,
+});
+
+export type IntegrationStatusDto = z.infer<typeof IntegrationStatusDtoSchema>;
+export type HoldingDto = z.infer<typeof HoldingDtoSchema>;
+export type SyncResultDto = z.infer<typeof SyncResultDtoSchema>;
+export type SaveBinanceInput = z.infer<typeof SaveBinanceInputSchema>;
+export type SaveIbkrInput = z.infer<typeof SaveIbkrInputSchema>;
+export type SyncIntegrationInput = z.infer<typeof SyncIntegrationInputSchema>;
+export type RenameIntegrationAccountInput = z.infer<typeof RenameIntegrationAccountInputSchema>;
+export type IntegrationAccountDto = z.infer<typeof IntegrationAccountDtoSchema>;

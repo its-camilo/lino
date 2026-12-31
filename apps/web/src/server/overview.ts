@@ -22,6 +22,7 @@ function shiftDate(date: string, days: number): string {
 // Hoy no tiene snapshot hasta las 23:00, así que el gráfico siempre muestra el saldo actual.
 export async function buildOverview(
   tx: DbTransaction,
+  userId: string,
   query: OverviewQuery,
   nativeCurrency: NativeCurrency,
   nowIso: string,
@@ -32,7 +33,7 @@ export async function buildOverview(
   const range = resolvePeriodRange(query.period, nowIso, custom);
 
   const rates = await loadFxRates(tx, today);
-  const live = buildAccountsResponse(await listActiveAccounts(tx), rates, nativeCurrency);
+  const live = buildAccountsResponse(await listActiveAccounts(tx, userId), rates, nativeCurrency);
 
   const stored = await tx
     .select({

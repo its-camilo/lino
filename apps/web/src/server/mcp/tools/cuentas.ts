@@ -32,7 +32,7 @@ const listAccounts: McpReadTool = {
   async execute({ tx, userId }) {
     const nativeCurrency = await getNativeCurrency(tx, userId);
     const rates = await loadFxRates(tx, bogotaDate(new Date().toISOString()));
-    return buildAccountsResponse(await listActiveAccounts(tx), rates, nativeCurrency);
+    return buildAccountsResponse(await listActiveAccounts(tx, userId), rates, nativeCurrency);
   },
 };
 

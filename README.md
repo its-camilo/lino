@@ -119,6 +119,48 @@ Revertir una entrada restaura el estado anterior y marca la entrada como reverti
 - No tiene escritura sobre bancos, Binance ni IBKR. Esas integraciones son solo de lectura.
 - Hay dos formas de autenticación: token personal y OAuth 2.1. Las dos pueden convivir.
 
+## Integraciones: Binance e IBKR
+
+Lino lee saldos de Binance e Interactive Brokers (IBKR). Solo lee: nunca opera ni mueve dinero. Las claves se cifran en el servidor y la API nunca las devuelve completas. Para conectar ambas, ve a **Perfil → Integraciones**.
+
+### Binance: clave de solo lectura
+
+1. En Binance, entra a **Gestión de API** y crea una clave generada por el sistema.
+2. En **Editar restricciones**, deja marcado solo **Enable Reading**. Lino rechaza la clave si tiene retiros, transferencias (internas o universales), margin, futuros, opciones, trading spot o portfolio margin.
+3. No restrinjas la clave por IP. Lino corre en Vercel, que no tiene IP fija.
+4. Pega la API key y el API secret en Perfil. Lino verifica la clave antes de guardarla.
+
+Lino lee Spot, Funding y Simple Earn (flexible y bloqueado). Si la clave no tiene permiso para Funding o Earn, esa billetera no entra en el total y Perfil muestra un aviso.
+
+### IBKR: Activity Flex Query y token
+
+1. En Client Portal, abre **Performance & Reports → Flex Queries**.
+2. Crea una **Activity Flex Query** con estos ajustes:
+   - **Formato:** XML.
+   - **Cuentas:** incluye todas las cuentas que quieras sincronizar.
+   - **Secciones:**
+     - **Account Information**, con los campos Account ID, Account Alias, Model, Currency y Name.
+     - **Open Positions Summary**.
+     - **Cash Report**.
+     - **Net Asset Value (NAV) in Base**.
+   - **Display Account Alias in Place of Account ID:** **No**. Lino necesita el Account ID real para identificar cada cuenta.
+3. Guarda la query y copia su **Query ID**.
+4. Ve a **Flex Web Service Configuration** y genera un token. Vence en un año como máximo. Si guardas su fecha de vencimiento, Lino avisa 30 días antes.
+5. En Perfil, pega el token y el Query ID.
+
+El token solo descarga reportes. No puede operar.
+
+### Cómo se mapean las cuentas
+
+- **Binance:** una sola cuenta, **Binance** (cripto). Tiene un holding por activo, con la cantidad sumada de Spot, Funding y Earn. Su saldo es la suma en USD de esos holdings. No hay subcuentas por billetera. Las subcuentas `binance:spot` y `binance:funding` de versiones anteriores se archivan en la siguiente sincronización.
+- **IBKR:** una cuenta raíz, **IBKR** (broker), con una subcuenta por portafolio. Cada `FlexStatement` del reporte es un portafolio con su propio saldo, posiciones y efectivo. Su referencia externa es `ibkr:<accountId>`.
+- **Nombre del portafolio de IBKR:** se toma de `accountAlias`. Si no viene, se usa `name`. Si tampoco, queda `IBKR <accountId>`.
+- **Un solo portafolio:** si el reporte trae un solo `FlexStatement`, queda un solo portafolio bajo IBKR.
+- **Renombrar:** en Perfil, dentro de la tarjeta de IBKR, ponle a cada portafolio un nombre que reconozcas. El nombre no cambia la referencia de IBKR ni los saldos. La sincronización no lo vuelve a sobrescribir.
+- **Mover posiciones:** no hace falta. Lino no mueve posiciones entre portafolios, porque cada cuenta IBKR ya es un portafolio separado.
+
+Sincroniza con **Sincronizar ahora** o deja que el trabajo nocturno lo haga. Cada sincronización reemplaza los holdings de la cuenta por lo que leyó del proveedor.
+
 ## Licencia
 
 MIT. Ver [LICENSE](./LICENSE).

@@ -3,7 +3,7 @@ import type { AuditActorType, AuditLogDto } from "@lino/contracts";
 import { auditLogs, type DbTransaction } from "@lino/db";
 import { ApiError } from "./errors";
 
-export type AuditEntityType = "account" | "transaction" | "user_settings" | "audit_log";
+export type AuditEntityType = "account" | "transaction" | "user_settings" | "audit_log" | "integration";
 
 // Quién hace la escritura. La UI es el valor por defecto.
 export interface AuditActor {
@@ -31,6 +31,32 @@ export interface WriteResult<T> {
   auditLogId: string;
 }
 
+export interface PriorWrite {
+  id: string;
+  toolName: string | null;
+  afterJson: unknown;
+}
+
+// Entrada previa con la misma clave de idempotencia del usuario de la transacción.
+export async function findPriorWrite(tx: DbTransaction, userId: string, idempotencyKey: string): Promise<PriorWrite | undefined> {
+  const [prior] = await tx
+    .select({ id: auditLogs.id, toolName: auditLogs.toolName, afterJson: auditLogs.afterJson })
+    .from(auditLogs)
+    .where(and(eq(auditLogs.userId, userId), eq(auditLogs.idempotencyKey, idempotencyKey)))
+    .limit(1);
+  return prior;
+}
+
+// Devuelve el resultado guardado de una escritura ya hecha. Falla si la clave se usó para otra herramienta.
+export function replayWrite<T>(prior: PriorWrite, toolName: string): WriteResult<T> {
+  if (prior.toolName !== toolName) {
+    throw new ApiError(409, "Esa clave de idempotencia ya se usó para otra operación");
+  }
+  const stored = prior.afterJson as { result: T } | null;
+  if (!stored) throw new ApiError(409, "La operación anterior no tiene resultado guardado");
+  return { result: stored.result, replayed: true, auditLogId: prior.id };
+}
+
 // Ejecuta una escritura una sola vez por (usuario, clave de idempotencia).
 // Un reintento con la misma clave devuelve el resultado guardado sin escribir de nuevo.
 // Todo ocurre dentro de la transacción que ya fijó el usuario para RLS.
@@ -39,20 +65,8 @@ export async function idempotentWrite<T>(
   ctx: WriteContext,
   run: () => Promise<WriteOutcome<T>>,
 ): Promise<WriteResult<T>> {
-  const [prior] = await tx
-    .select({ id: auditLogs.id, toolName: auditLogs.toolName, afterJson: auditLogs.afterJson })
-    .from(auditLogs)
-    .where(and(eq(auditLogs.userId, ctx.userId), eq(auditLogs.idempotencyKey, ctx.idempotencyKey)))
-    .limit(1);
-
-  if (prior) {
-    if (prior.toolName !== ctx.toolName) {
-      throw new ApiError(409, "Esa clave de idempotencia ya se usó para otra operación");
-    }
-    const stored = prior.afterJson as { result: T } | null;
-    if (!stored) throw new ApiError(409, "La operación anterior no tiene resultado guardado");
-    return { result: stored.result, replayed: true, auditLogId: prior.id };
-  }
+  const prior = await findPriorWrite(tx, ctx.userId, ctx.idempotencyKey);
+  if (prior) return replayWrite<T>(prior, ctx.toolName);
 
   const outcome = await run();
 
@@ -74,6 +88,24 @@ export async function idempotentWrite<T>(
   if (!inserted) throw new Error("La inserción en la bitácora no devolvió filas");
 
   return { result: outcome.result, replayed: false, auditLogId: inserted.id };
+}
+
+// Registra un hecho sin resultado reutilizable, como un fallo de sincronización. No lleva clave
+// de idempotencia: un reintento debe poder ejecutarse de verdad, no devolver el error guardado.
+export async function recordAuditFact(
+  tx: DbTransaction,
+  fact: { userId: string; actor: AuditActor; toolName: string; entityType: AuditEntityType; entityId: string | null; after: unknown },
+): Promise<void> {
+  await tx.insert(auditLogs).values({
+    userId: fact.userId,
+    actorType: fact.actor.actorType,
+    actorLabel: fact.actor.actorLabel,
+    toolName: fact.toolName,
+    entityType: fact.entityType,
+    entityId: fact.entityId,
+    afterJson: fact.after,
+    confirmedAt: new Date(),
+  });
 }
 
 type AuditRow = typeof auditLogs.$inferSelect;

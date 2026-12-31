@@ -19,7 +19,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: "bitacora", label: "Bitácora" },
 ];
 
-export function PerfilView() {
+export function PerfilView({ integrationsEnabled }: { integrationsEnabled: boolean }) {
   const { settings, user } = useSettings();
   const [tab, setTab] = useState<TabId>("ajustes");
   // Las propuestas se cargan aquí para que el contador de Pendientes aparezca sin abrir la pestaña.
@@ -92,7 +92,7 @@ export function PerfilView() {
         {tab === "pendientes" && (
           <PendientesSection writes={writes} error={writesError} onChanged={refreshWrites} />
         )}
-        {tab === "integraciones" && <IntegracionesSection />}
+        {tab === "integraciones" && <IntegracionesSection integrationsEnabled={integrationsEnabled} />}
         {tab === "bitacora" && <BitacoraSection />}
       </div>
     </>
