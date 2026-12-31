@@ -5,6 +5,7 @@ import type { McpScope, McpTokenDto } from "@lino/contracts";
 import { createMcpToken, errorText, listMcpTokens, revokeMcpToken } from "@/lib/api-client";
 import type { CreatedMcpTokenDto } from "@/lib/dto";
 import { formatDateTime } from "@/lib/format";
+import { OAuthGrantsSection } from "./oauth-grants-section";
 
 // Dirección de producción. Antes de montar la pestaña se usa el origen real de la página.
 const PRODUCTION_MCP_URL = "https://lino-finanzas.vercel.app/api/mcp";
@@ -132,7 +133,7 @@ export function IntegracionesSection() {
       <section className="card" aria-label="Servidor MCP">
         <p className="card-title">Servidor MCP de Lino</p>
         <p className="muted" style={{ fontSize: 13 }}>
-          Pega esta URL en tu asistente. Usa transporte Streamable HTTP y necesita un token personal.
+          Pega esta URL en tu asistente. Usa transporte Streamable HTTP. Puedes conectarlo con un token personal o con OAuth, donde el asistente te lleva a iniciar sesión.
         </p>
         <div className="row" style={{ marginTop: 12 }}>
           <code className="code-block" style={{ flex: "1 1 260px" }}>
@@ -245,6 +246,8 @@ export function IntegracionesSection() {
           )}
         </div>
       </section>
+
+      <OAuthGrantsSection />
 
       {notice && (
         <p className="muted" role="status">

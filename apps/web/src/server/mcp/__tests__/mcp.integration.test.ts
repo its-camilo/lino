@@ -201,7 +201,9 @@ describe.skipIf(!DATABASE_URL)("MCP de Lino contra Postgres", () => {
     it("sin token o con token inválido responde 401 con WWW-Authenticate", async () => {
       const missing = await rpc(null, { jsonrpc: "2.0", id: 1, method: "tools/list" });
       expect(missing.status).toBe(401);
-      expect(missing.headers.get("www-authenticate")).toBe('Bearer realm="lino-mcp"');
+      expect(missing.headers.get("www-authenticate")).toBe(
+        'Bearer realm="lino-mcp", resource_metadata="http://localhost/.well-known/oauth-protected-resource"',
+      );
 
       const invalid = await rpc("lino_token-que-no-existe", { jsonrpc: "2.0", id: 1, method: "tools/list" });
       expect(invalid.status).toBe(401);

@@ -10,8 +10,9 @@ type McpTokenRow = typeof mcpTokens.$inferSelect;
 const TOKEN_PREFIX = "lino_";
 const SCOPE_VALUES: readonly McpScope[] = ["lino:read", "lino:write"];
 
+// Quién llama a /api/mcp. tokenId es null con OAuth: la etiqueta es el nombre del cliente.
 export interface McpPrincipal {
-  id: string;
+  tokenId: string | null;
   userId: string;
   label: string;
   scopes: McpScope[];
@@ -101,7 +102,7 @@ export async function authenticateMcpToken(db: Db, rawToken: string): Promise<Mc
   if (!row) return null;
 
   return {
-    id: row.id,
+    tokenId: row.id,
     userId: row.user_id,
     label: row.label,
     scopes: row.scopes.filter(isScope),

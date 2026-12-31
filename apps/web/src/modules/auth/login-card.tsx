@@ -4,14 +4,17 @@ import { useState } from "react";
 import { authClient } from "@/lib/auth-client";
 import { LinoLogo } from "@/shell/logo";
 
-export function LoginCard({ configured, failed }: { configured: boolean; failed: boolean }) {
+// next es una ruta ya validada (ver safeNextPath). Sin ella, el retorno es la página principal.
+export function LoginCard({ configured, failed, next }: { configured: boolean; failed: boolean; next: string | null }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const signIn = async () => {
     setPending(true);
     setError(null);
-    const result = await authClient.signIn.social({ provider: "google", callbackURL: "/" }).catch(() => null);
+    const result = await authClient.signIn
+      .social({ provider: "google", callbackURL: next ?? "/" })
+      .catch(() => null);
     if (!result || result.error) {
       setPending(false);
       setError("No pudimos iniciar sesión con Google. Intenta de nuevo.");
