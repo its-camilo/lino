@@ -8,7 +8,8 @@ import type { McpTool } from "./types";
 
 export interface McpCaller {
   userId: string;
-  tokenId: string;
+  // null con OAuth: la escritura pendiente no apunta a un token personal.
+  tokenId: string | null;
   label: string;
   scopes: McpScope[];
 }

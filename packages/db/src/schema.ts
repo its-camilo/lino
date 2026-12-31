@@ -356,3 +356,102 @@ export const mcpPendingWrites = pgTable(
     check("mcp_pending_writes_status_check", sql`${t.status} IN ('pending', 'approved', 'rejected')`),
   ],
 );
+
+// ---------- OAuth 2.1 del MCP (M3) ----------
+// Clientes registrados por DCR. Global, sin user_id. El secreto solo se guarda como hash.
+export const oauthClients = pgTable(
+  "oauth_clients",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    clientId: text("client_id").notNull().unique(),
+    clientSecretHash: text("client_secret_hash"),
+    clientName: text("client_name").notNull(),
+    redirectUris: text("redirect_uris").array().notNull(),
+    tokenEndpointAuthMethod: text("token_endpoint_auth_method").default("none").notNull(),
+    grantTypes: text("grant_types").array().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    check(
+      "oauth_clients_auth_method_check",
+      sql`${t.tokenEndpointAuthMethod} IN ('none', 'client_secret_post', 'client_secret_basic')`,
+    ),
+    check(
+      "oauth_clients_secret_check",
+      sql`(${t.tokenEndpointAuthMethod} = 'none') = (${t.clientSecretHash} IS NULL)`,
+    ),
+    check("oauth_clients_redirect_uris_check", sql`cardinality(${t.redirectUris}) >= 1`),
+  ],
+);
+
+// Un grant es un cliente autorizado por un usuario. Un par usuario-cliente tiene un solo grant.
+export const oauthGrants = pgTable(
+  "oauth_grants",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    clientId: text("client_id")
+      .notNull()
+      .references(() => oauthClients.clientId, { onDelete: "cascade" }),
+    scopes: text("scopes").array().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("oauth_grants_user_client_uq").on(t.userId, t.clientId),
+    index("oauth_grants_user_created_idx").on(t.userId, t.createdAt.desc()),
+    check(
+      "oauth_grants_scopes_check",
+      sql`cardinality(${t.scopes}) >= 1 AND ${t.scopes} <@ ARRAY['lino:read', 'lino:write']::text[]`,
+    ),
+  ],
+);
+
+// Códigos de un solo uso. Solo se guarda el hash.
+export const oauthAuthorizationCodes = pgTable("oauth_authorization_codes", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  codeHash: text("code_hash").notNull().unique(),
+  clientId: text("client_id")
+    .notNull()
+    .references(() => oauthClients.clientId, { onDelete: "cascade" }),
+  userId: text("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  redirectUri: text("redirect_uri").notNull(),
+  scopes: text("scopes").array().notNull(),
+  codeChallenge: text("code_challenge").notNull(),
+  resource: text("resource"),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+// Access y refresh opacos. Solo se guardan hashes SHA-256.
+export const oauthTokens = pgTable(
+  "oauth_tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    grantId: uuid("grant_id")
+      .notNull()
+      .references(() => oauthGrants.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accessTokenHash: text("access_token_hash").notNull().unique(),
+    refreshTokenHash: text("refresh_token_hash").unique(),
+    accessExpiresAt: timestamp("access_expires_at", { withTimezone: true }).notNull(),
+    refreshExpiresAt: timestamp("refresh_expires_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    authorizationCodeHash: text("authorization_code_hash"),
+  },
+  (t) => [
+    index("oauth_tokens_grant_idx").on(t.grantId),
+    index("oauth_tokens_code_hash_idx")
+      .on(t.authorizationCodeHash)
+      .where(sql`${t.authorizationCodeHash} IS NOT NULL`),
+  ],
+);

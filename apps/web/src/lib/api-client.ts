@@ -3,6 +3,7 @@ import type {
   AuditLogDto,
   CreateMcpTokenInput,
   McpTokenDto,
+  OAuthGrantDto,
   PendingWriteDto,
   PendingWriteStatus,
 } from "@lino/contracts";
@@ -66,6 +67,16 @@ export function createMcpToken(input: CreateMcpTokenInput): Promise<CreatedMcpTo
 
 export function revokeMcpToken(id: string): Promise<McpTokenDto> {
   return apiRequest<McpTokenDto>(`/api/mcp-tokens/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+// ---------- MCP de Lino: aplicaciones OAuth ----------
+
+export function listOAuthGrants(): Promise<OAuthGrantDto[]> {
+  return apiRequest<OAuthGrantDto[]>("/api/oauth-grants");
+}
+
+export function revokeOAuthGrant(id: string): Promise<OAuthGrantDto> {
+  return apiRequest<OAuthGrantDto>(`/api/oauth-grants/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 // ---------- Propuestas pendientes ----------

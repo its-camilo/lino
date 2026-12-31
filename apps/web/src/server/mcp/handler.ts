@@ -2,7 +2,9 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { z } from "@lino/contracts";
 import type { ModuleEnv } from "@lino/core";
 import type { Db } from "@lino/db";
-import { authenticateMcpToken } from "../mcp-tokens";
+import { authenticateMcpToken, type McpPrincipal } from "../mcp-tokens";
+import { ACCESS_TOKEN_PREFIX, publicOrigin } from "../oauth/config";
+import { authenticateOAuthAccessToken } from "../oauth/tokens";
 import { readBearerToken } from "./bearer";
 import { enabledMcpTools } from "./registry";
 import { hasScope } from "./scopes";
@@ -28,21 +30,38 @@ function jsonResponse(status: number, body: unknown, headers: Record<string, str
   });
 }
 
-function jsonRpcError(status: number, id: string | number | null, code: number, message: string): Response {
-  return jsonResponse(status, { jsonrpc: "2.0", error: { code, message }, id });
+function jsonRpcError(
+  status: number,
+  id: string | number | null,
+  code: number,
+  message: string,
+  headers: Record<string, string> = {},
+): Response {
+  return jsonResponse(status, { jsonrpc: "2.0", error: { code, message }, id }, headers);
 }
 
-// POST /api/mcp. Autentica el Bearer, exige scope para escrituras y delega en el transporte
-// Streamable HTTP en modo sin estado (una instancia de servidor por petición).
+// Token OAuth (lino_at_) o token personal (lino_). Si un token personal casualmente empieza igual,
+// el intento OAuth no lo encuentra y se prueba el token personal.
+async function authenticateBearer(db: Db, rawToken: string): Promise<McpPrincipal | null> {
+  if (rawToken.startsWith(ACCESS_TOKEN_PREFIX)) {
+    const oauth = await authenticateOAuthAccessToken(db, rawToken);
+    if (oauth) return oauth;
+  }
+  return authenticateMcpToken(db, rawToken);
+}
+
+// POST /api/mcp. Autentica el Bearer (OAuth o personal), exige scope para escrituras y delega en el
+// transporte Streamable HTTP en modo sin estado (una instancia de servidor por petición).
 export async function handleMcpPost(request: Request, options: McpHandlerOptions): Promise<Response> {
   try {
+    const origin = publicOrigin(request.headers, request.url);
     const rawToken = readBearerToken(request.headers.get("authorization"));
-    const principal = rawToken ? await authenticateMcpToken(options.db, rawToken) : null;
+    const principal = rawToken ? await authenticateBearer(options.db, rawToken) : null;
     if (!principal) {
       return jsonResponse(
         401,
         { jsonrpc: "2.0", error: { code: -32001, message: "Token MCP ausente o inválido" }, id: null },
-        { "WWW-Authenticate": 'Bearer realm="lino-mcp"' },
+        { "WWW-Authenticate": `Bearer realm="lino-mcp", resource_metadata="${origin}/.well-known/oauth-protected-resource"` },
       );
     }
 
@@ -61,13 +80,15 @@ export async function handleMcpPost(request: Request, options: McpHandlerOptions
       if (!call.success) continue;
       const tool = toolsByName.get(call.data.params.name);
       if (tool?.scope === "lino:write" && !hasScope(principal.scopes, "lino:write")) {
-        return jsonRpcError(403, call.data.id ?? null, -32003, "El token no tiene el scope lino:write");
+        return jsonRpcError(403, call.data.id ?? null, -32003, "El token no tiene el scope lino:write", {
+          "WWW-Authenticate": 'Bearer error="insufficient_scope", scope="lino:write"',
+        });
       }
     }
 
     const server = buildMcpServer({
       db: options.db,
-      caller: { userId: principal.userId, tokenId: principal.id, label: principal.label, scopes: principal.scopes },
+      caller: { userId: principal.userId, tokenId: principal.tokenId, label: principal.label, scopes: principal.scopes },
       tools,
     });
     const transport = new WebStandardStreamableHTTPServerTransport({

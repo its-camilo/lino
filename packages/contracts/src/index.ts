@@ -458,3 +458,17 @@ export type AuditActorType = z.infer<typeof AuditActorTypeSchema>;
 export type AuditLogDto = z.infer<typeof AuditLogDtoSchema>;
 export type PendingWriteStatus = z.infer<typeof PendingWriteStatusSchema>;
 export type PendingWriteDto = z.infer<typeof PendingWriteDtoSchema>;
+
+// ---------- OAuth del MCP (M3) ----------
+
+// Aplicación conectada con OAuth. Lo ve el usuario en Perfil → Integraciones.
+export const OAuthGrantDtoSchema = z.object({
+  id: IdSchema,
+  clientName: z.string(),
+  scopes: z.array(McpScopeSchema).min(1),
+  createdAt: DateTimeSchema,
+  lastUsedAt: DateTimeSchema.nullable(),
+  revokedAt: DateTimeSchema.nullable(),
+});
+
+export type OAuthGrantDto = z.infer<typeof OAuthGrantDtoSchema>;
