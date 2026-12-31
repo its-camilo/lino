@@ -44,7 +44,7 @@ export async function snapshotUser(db: Db, userId: string, today: string): Promi
     const nativeCurrency = CurrencyCodeSchema.parse(settings?.nativeCurrency ?? "COP");
 
     const rates = await loadFxRates(tx, today);
-    const response = buildAccountsResponse(await listActiveAccounts(tx), rates, nativeCurrency);
+    const response = buildAccountsResponse(await listActiveAccounts(tx, userId), rates, nativeCurrency);
 
     const subtreeById = new Map<string, string>();
     const walk = (nodes: AccountTreeNodeDto[]) => {

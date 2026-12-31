@@ -64,6 +64,20 @@ export interface AccountSnapshot {
   } | null;
 }
 
+// Nombre del proveedor para los mensajes. Las cuentas sincronizadas no se editan a mano.
+const SYNC_LABELS: Record<string, string> = { binance: "Binance", ibkr: "Interactive Brokers" };
+
+// Las cuentas de Binance e IBKR las escribe la sincronización. Una edición manual se perdería
+// en la siguiente, así que Lino la rechaza en vez de aceptarla en silencio.
+export function assertManualAccount(row: Pick<AccountRow, "syncSource">): void {
+  if (row.syncSource === "manual") return;
+  const label = SYNC_LABELS[row.syncSource] ?? row.syncSource;
+  throw new ApiError(
+    409,
+    `Esta cuenta se sincroniza con ${label}. Sus datos los actualiza la sincronización y no se editan a mano.`,
+  );
+}
+
 export function toMoney(value: string): string {
   return toFixed(dec(value), MONEY_SCALE);
 }
@@ -154,10 +168,14 @@ export interface ActiveAccounts {
   cdtById: Map<string, CdtRow>;
 }
 
-// Cuentas no archivadas del usuario de la transacción (RLS filtra por usuario).
-export async function listActiveAccounts(tx: DbTransaction): Promise<ActiveAccounts> {
-  const rows = await tx.select().from(accounts).where(isNull(accounts.archivedAt)).orderBy(accounts.createdAt);
-  const cdtRows = await tx.select().from(cdts);
+// Cuentas no archivadas de un usuario. Filtra por usuario además de RLS: no depende de que el rol esté sujeto a RLS.
+export async function listActiveAccounts(tx: DbTransaction, userId: string): Promise<ActiveAccounts> {
+  const rows = await tx
+    .select()
+    .from(accounts)
+    .where(and(eq(accounts.userId, userId), isNull(accounts.archivedAt)))
+    .orderBy(accounts.createdAt);
+  const cdtRows = await tx.select().from(cdts).where(eq(cdts.userId, userId));
   return { rows, cdtById: new Map(cdtRows.map((cdt) => [cdt.accountId, cdt])) };
 }
 
@@ -316,6 +334,7 @@ async function createAccountRecord(
 
 async function updateAccountRecord(tx: DbTransaction, input: UpdateAccountInput): Promise<WriteOutcome<Account>> {
   const existing = await findActiveRow(tx, input.id);
+  assertManualAccount(existing);
   const before = await snapshotAccount(tx, input.id);
   const liability = existing.isLiability;
 
@@ -356,7 +375,7 @@ async function updateAccountRecord(tx: DbTransaction, input: UpdateAccountInput)
       const parent = await findRow(tx, input.parentId);
       if (!parent || parent.archivedAt) throw new ApiError(422, "La cuenta padre no existe o está archivada");
     }
-    const active = await listActiveAccounts(tx);
+    const active = await listActiveAccounts(tx, existing.userId);
     if (wouldCreateCycle(active.rows.map(toRecord), input.id, input.parentId)) {
       throw new ApiError(422, "Ese padre crearía un ciclo en el árbol de cuentas");
     }
@@ -416,6 +435,7 @@ export function archiveAccount(
     { ...actor, userId, toolName: "accounts.archive", entityType: "account", idempotencyKey },
     async () => {
       const existing = await findActiveRow(tx, id);
+      assertManualAccount(existing);
       const before = await snapshotAccount(tx, id);
 
       const [child] = await tx
@@ -492,6 +512,7 @@ export function updateManualBalance(
     { ...actor, userId, toolName: "accounts.update_balance", entityType: "account", idempotencyKey: input.idempotencyKey },
     async () => {
       const existing = await findActiveRow(tx, input.accountId);
+      assertManualAccount(existing);
       if (existing.isLiability) throw new ApiError(422, "En un pasivo se edita la deuda actual, no el saldo");
       const before = await snapshotAccount(tx, input.accountId);
 
@@ -516,6 +537,7 @@ export function updateCardDebt(
     { ...actor, userId, toolName: "accounts.update_card_debt", entityType: "account", idempotencyKey: input.idempotencyKey },
     async () => {
       const existing = await findActiveRow(tx, input.accountId);
+      assertManualAccount(existing);
       if (!existing.isLiability) throw new ApiError(422, "Solo los pasivos tienen deuda actual");
       if (input.creditLimit !== undefined && existing.kind !== "credit_card") {
         throw new ApiError(422, "El cupo solo aplica a tarjetas de crédito");

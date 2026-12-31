@@ -11,7 +11,7 @@ import {
 import { dec, MONEY_SCALE, sub, toFixed } from "@lino/core";
 import { accounts, type DbTransaction, transactions } from "@lino/db";
 import { type AuditActor, idempotentWrite, type WriteOutcome, type WriteResult } from "./audit";
-import { toMoney } from "./accounts";
+import { assertManualAccount, toMoney } from "./accounts";
 import { ApiError } from "./errors";
 import { type BalanceChange, type MovementAccount, type MovementInput, planMovement } from "./movements";
 
@@ -179,6 +179,8 @@ export function createTransaction(
             .from(accounts)
             .where(and(inArray(accounts.id, ids), isNull(accounts.archivedAt)))
         : [];
+      // Un movimiento a mano dejaría un saldo que la próxima sincronización pisaría.
+      for (const row of rows) assertManualAccount(row);
       const byId = new Map(rows.map((row) => [row.id, row]));
 
       const toState = (id: string | null | undefined): MovementAccount | undefined => {
@@ -321,6 +323,7 @@ export function updateTransaction(
         ? await tx.select().from(accounts).where(inArray(accounts.id, ids))
         : [];
       if (affected.length !== ids.length) throw new ApiError(422, "Una cuenta del movimiento no existe");
+      for (const account of affected) assertManualAccount(account);
       const newIdSet = new Set(newIds.filter((id): id is string => Boolean(id)));
       for (const account of affected) {
         if (newIdSet.has(account.id) && account.archivedAt) {

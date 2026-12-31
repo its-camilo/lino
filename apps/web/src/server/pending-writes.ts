@@ -1,8 +1,8 @@
 import { and, desc, eq } from "drizzle-orm";
 import type { PendingWriteDto, PendingWriteStatus } from "@lino/contracts";
-import { type DbTransaction, mcpPendingWrites } from "@lino/db";
+import { type Db, type DbTransaction, mcpPendingWrites, withUserContext } from "@lino/db";
 import { ApiError } from "./errors";
-import type { McpWriteTool } from "./mcp/types";
+import { isExternalWrite, type McpWriteTool } from "./mcp/types";
 
 type PendingRow = typeof mcpPendingWrites.$inferSelect;
 
@@ -114,6 +114,8 @@ export async function approvePendingWrite(
 
   const tool = findWriteTool(row.toolName);
   if (!tool) throw new ApiError(409, "La herramienta de esta propuesta ya no está habilitada");
+  // Las herramientas externas se aprueban con approveAnyPendingWrite, fuera de esta transacción.
+  if (isExternalWrite(tool)) throw new ApiError(409, "Esta propuesta se aprueba fuera de la transacción");
 
   // Se vuelve a validar con el esquema actual, por si cambió desde que se propuso.
   const parsed = tool.inputSchema.safeParse(row.inputJson);
@@ -137,6 +139,48 @@ export async function approvePendingWrite(
     replayed: outcome.replayed,
     auditLogId: outcome.auditLogId,
   };
+}
+
+// Aprueba una propuesta de cualquier herramienta. Las herramientas con llamadas externas corren
+// fuera de la transacción: primero se valida la propuesta, luego se ejecuta la escritura externa
+// (que deja su bitácora) y por último se marca la propuesta como aprobada.
+export async function approveAnyPendingWrite(
+  db: Db,
+  userId: string,
+  proposalId: string,
+  findWriteTool: (toolName: string) => McpWriteTool | undefined,
+): Promise<ApprovePendingWriteOutcome> {
+  const plan = await withUserContext(db, userId, async (tx) => {
+    const row = await findPending(tx, proposalId);
+    assertPending(row);
+    const tool = findWriteTool(row.toolName);
+    if (!tool) throw new ApiError(409, "La herramienta de esta propuesta ya no está habilitada");
+    const parsed = tool.inputSchema.safeParse(row.inputJson);
+    if (!parsed.success) throw new ApiError(422, "La propuesta ya no cumple el esquema vigente");
+    return { tool, input: parsed.data, actor: { actorType: row.actorType as PendingWriteDto["actorType"], actorLabel: row.actorLabel } };
+  });
+
+  if (!isExternalWrite(plan.tool)) {
+    return withUserContext(db, userId, (tx) => approvePendingWrite(tx, userId, proposalId, findWriteTool));
+  }
+
+  const outcome = await plan.tool.external.run(db, { userId, actor: plan.actor }, plan.input);
+
+  return withUserContext(db, userId, async (tx) => {
+    const [updated] = await tx
+      .update(mcpPendingWrites)
+      .set({ status: "approved", auditLogId: outcome.auditLogId, decidedAt: new Date() })
+      .where(and(eq(mcpPendingWrites.id, proposalId), eq(mcpPendingWrites.status, "pending")))
+      .returning();
+    if (!updated) throw new ApiError(409, "La propuesta ya fue resuelta");
+
+    return {
+      proposal: toPendingWriteDto(updated),
+      result: outcome.result,
+      replayed: outcome.replayed,
+      auditLogId: outcome.auditLogId,
+    };
+  });
 }
 
 export async function rejectPendingWrite(tx: DbTransaction, proposalId: string): Promise<PendingWriteDto> {

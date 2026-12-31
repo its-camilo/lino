@@ -9,6 +9,7 @@ import {
   jsonb,
   numeric,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -126,6 +127,8 @@ export const accounts = pgTable(
     ownBalance: money("own_balance").default("0").notNull(),
     syncSource: text("sync_source").default("manual").notNull(),
     externalRef: text("external_ref"),
+    // true si el usuario renombró una cuenta sincronizada. La sincronización no vuelve a pisar el nombre.
+    nameCustom: boolean("name_custom").default(false).notNull(),
     creditLimit: money("credit_limit"),
     currentDebt: money("current_debt"),
     cardType: text("card_type"),
@@ -137,6 +140,7 @@ export const accounts = pgTable(
   },
   (t) => [
     index("accounts_user_parent_idx").on(t.userId, t.parentId),
+    index("accounts_sync_ref_idx").on(t.userId, t.syncSource, t.externalRef),
     check(
       "accounts_kind_check",
       sql`${t.kind} IN ('cash', 'bank', 'virtual', 'cajita', 'cdt', 'broker', 'portfolio', 'crypto', 'credit_card', 'loan')`,
@@ -295,7 +299,7 @@ export const auditLogs = pgTable(
       .where(sql`${t.idempotencyKey} IS NOT NULL`),
     // Listado de la Bitácora, del más reciente al más antiguo.
     index("audit_logs_user_created_idx").on(t.userId, t.createdAt.desc()),
-    check("audit_logs_actor_type_check", sql`${t.actorType} IN ('ui', 'gemini_assistant', 'mcp_client')`),
+    check("audit_logs_actor_type_check", sql`${t.actorType} IN ('ui', 'gemini_assistant', 'mcp_client', 'system')`),
   ],
 );
 
@@ -454,4 +458,71 @@ export const oauthTokens = pgTable(
       .on(t.authorizationCodeHash)
       .where(sql`${t.authorizationCodeHash} IS NOT NULL`),
   ],
+);
+
+// ---------- Integraciones de solo lectura (M3) ----------
+
+// Credenciales de Binance o IBKR cifradas con AES-256-GCM. La API nunca devuelve el payload.
+export const integrationCredentials = pgTable(
+  "integration_credentials",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    provider: text("provider").notNull(),
+    encryptedPayload: text("encrypted_payload").notNull(),
+    iv: text("iv").notNull(),
+    authTag: text("auth_tag").notNull(),
+    keyHint: text("key_hint").notNull(),
+    expiresAt: date("expires_at", { mode: "string" }),
+    status: text("status").default("ok").notNull(),
+    lastSyncAt: timestamp("last_sync_at", { withTimezone: true }),
+    lastError: text("last_error"),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("integration_credentials_user_provider_uq").on(t.userId, t.provider),
+    check("integration_credentials_provider_check", sql`${t.provider} IN ('binance', 'ibkr')`),
+    check("integration_credentials_status_check", sql`${t.status} IN ('ok', 'error')`),
+  ],
+);
+
+// Holdings por cuenta. Valor propio del nodo por activo, en USD y en la moneda nativa.
+export const accountHoldings = pgTable(
+  "account_holdings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    assetSymbol: text("asset_symbol").notNull(),
+    quantity: numeric("quantity", { precision: 30, scale: 10 }).notNull(),
+    priceUsd: numeric("price_usd", { precision: 30, scale: 10 }),
+    valueUsd: money("value_usd"),
+    valueNative: money("value_native"),
+    currency: text("currency"),
+    source: text("source").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("account_holdings_account_asset_uq").on(t.accountId, t.assetSymbol),
+    index("account_holdings_user_idx").on(t.userId),
+  ],
+);
+
+// Precios de activos. Tabla global, sin RLS.
+export const assetPrices = pgTable(
+  "asset_prices",
+  {
+    assetSymbol: text("asset_symbol").notNull(),
+    quoteCurrency: text("quote_currency").notNull(),
+    price: numeric("price", { precision: 30, scale: 10 }).notNull(),
+    source: text("source").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.assetSymbol, t.quoteCurrency] })],
 );

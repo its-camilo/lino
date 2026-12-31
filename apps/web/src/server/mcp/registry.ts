@@ -1,11 +1,12 @@
 import { isModuleEnabled, type ModuleEnv } from "@lino/core";
 import { cuentasTools } from "./tools/cuentas";
+import { integracionesTools } from "./tools/integraciones";
 import { inicioTools } from "./tools/inicio";
 import { perfilTools } from "./tools/perfil";
 import type { McpTool, McpWriteTool } from "./types";
 
 // Todas las herramientas del MCP, agrupadas por módulo. Agregar un módulo = agregar su lista aquí.
-export const ALL_MCP_TOOLS: readonly McpTool[] = [...inicioTools, ...cuentasTools, ...perfilTools];
+export const ALL_MCP_TOOLS: readonly McpTool[] = [...inicioTools, ...cuentasTools, ...integracionesTools, ...perfilTools];
 
 // Solo las herramientas de módulos encendidos. Un módulo apagado no se registra ni aparece en tools/list.
 export function enabledMcpTools(env: ModuleEnv): McpTool[] {

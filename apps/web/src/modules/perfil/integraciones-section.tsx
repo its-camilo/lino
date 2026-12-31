@@ -5,6 +5,7 @@ import type { McpScope, McpTokenDto } from "@lino/contracts";
 import { createMcpToken, errorText, listMcpTokens, revokeMcpToken } from "@/lib/api-client";
 import type { CreatedMcpTokenDto } from "@/lib/dto";
 import { formatDateTime } from "@/lib/format";
+import { IntegracionesCards } from "./integraciones-cards";
 import { OAuthGrantsSection } from "./oauth-grants-section";
 
 // Dirección de producción. Antes de montar la pestaña se usa el origen real de la página.
@@ -46,7 +47,7 @@ function scopeLabel(scopes: McpScope[]): string {
   return scopes.includes("lino:write") ? ACCESS_OPTIONS.write.label : ACCESS_OPTIONS.read.label;
 }
 
-export function IntegracionesSection() {
+export function IntegracionesSection({ integrationsEnabled }: { integrationsEnabled: boolean }) {
   const serverUrl = useSyncExternalStore(subscribeNothing, currentMcpUrl, () => PRODUCTION_MCP_URL);
   const [tokens, setTokens] = useState<McpTokenDto[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -248,6 +249,8 @@ export function IntegracionesSection() {
       </section>
 
       <OAuthGrantsSection />
+
+      {integrationsEnabled && <IntegracionesCards />}
 
       {notice && (
         <p className="muted" role="status">

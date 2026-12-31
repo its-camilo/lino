@@ -21,7 +21,7 @@ export async function GET(request: Request) {
       const settings = await getSettings(tx, user.id, { name: user.name, image: user.image });
       const rates = await loadFxRates(tx, today);
       const nativeCurrency = CurrencyCodeSchema.parse(settings.nativeCurrency);
-      return buildAccountsResponse(await listActiveAccounts(tx), rates, nativeCurrency);
+      return buildAccountsResponse(await listActiveAccounts(tx, user.id), rates, nativeCurrency);
     });
     return NextResponse.json(body);
   } catch (error) {

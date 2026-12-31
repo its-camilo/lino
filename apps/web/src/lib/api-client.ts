@@ -2,12 +2,24 @@
 import type {
   AuditLogDto,
   CreateMcpTokenInput,
+  IntegrationAccountDto,
+  IntegrationProvider,
+  IntegrationStatusDto,
   McpTokenDto,
   OAuthGrantDto,
   PendingWriteDto,
   PendingWriteStatus,
+  SaveBinanceInput,
+  SaveIbkrInput,
+  SyncResultDto,
 } from "@lino/contracts";
-import type { ApprovePendingWriteResponse, CreatedMcpTokenDto, RevertAuditResponse } from "./dto";
+import type {
+  ApprovePendingWriteResponse,
+  CreatedMcpTokenDto,
+  IntegrationDeleteResultDto,
+  IntegrationPreviewDto,
+  RevertAuditResponse,
+} from "./dto";
 
 export class ApiClientError extends Error {
   constructor(
@@ -21,7 +33,7 @@ export class ApiClientError extends Error {
 }
 
 interface RequestOptions {
-  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
 }
 
@@ -110,4 +122,52 @@ export function revertAuditEntry(id: string, idempotencyKey: string): Promise<Re
     method: "POST",
     body: { idempotencyKey },
   });
+}
+
+// ---------- Integraciones de solo lectura (Binance e IBKR) ----------
+
+export function listIntegrations(): Promise<IntegrationStatusDto[]> {
+  return apiRequest<IntegrationStatusDto[]>("/api/integrations");
+}
+
+// Guarda las credenciales. Lino las verifica antes de cifrarlas.
+export function saveIntegration(
+  provider: IntegrationProvider,
+  body: SaveBinanceInput | SaveIbkrInput,
+): Promise<IntegrationStatusDto> {
+  return apiRequest<IntegrationStatusDto>(`/api/integrations/${encodeURIComponent(provider)}`, { method: "PUT", body });
+}
+
+export function deleteIntegration(provider: IntegrationProvider, idempotencyKey: string): Promise<IntegrationDeleteResultDto> {
+  return apiRequest<IntegrationDeleteResultDto>(`/api/integrations/${encodeURIComponent(provider)}`, {
+    method: "DELETE",
+    body: { idempotencyKey },
+  });
+}
+
+// Lee saldos con las credenciales guardadas. No guarda nada.
+export function testIntegration(provider: IntegrationProvider): Promise<IntegrationPreviewDto> {
+  return apiRequest<IntegrationPreviewDto>(`/api/integrations/${encodeURIComponent(provider)}/test`, { method: "POST" });
+}
+
+export function syncIntegration(provider: IntegrationProvider): Promise<SyncResultDto> {
+  return apiRequest<SyncResultDto>(`/api/integrations/${encodeURIComponent(provider)}/sync`, { method: "POST" });
+}
+
+// Portafolios sincronizados que se pueden renombrar (IBKR).
+export function listIntegrationAccounts(provider: IntegrationProvider): Promise<IntegrationAccountDto[]> {
+  return apiRequest<IntegrationAccountDto[]>(`/api/integrations/${encodeURIComponent(provider)}/accounts`);
+}
+
+// Cambia el nombre visible de un portafolio. La sincronización no vuelve a cambiarlo.
+export function renameIntegrationAccount(
+  provider: IntegrationProvider,
+  accountId: string,
+  name: string,
+  idempotencyKey: string,
+): Promise<IntegrationAccountDto> {
+  return apiRequest<IntegrationAccountDto>(
+    `/api/integrations/${encodeURIComponent(provider)}/accounts/${encodeURIComponent(accountId)}`,
+    { method: "PATCH", body: { name, idempotencyKey } },
+  );
 }

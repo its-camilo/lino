@@ -15,7 +15,7 @@ const getNetWorth: McpReadTool<typeof OverviewQuerySchema> = {
   inputSchema: OverviewQuerySchema,
   execute: async ({ tx, userId }, input) => {
     const nativeCurrency = await getNativeCurrency(tx, userId);
-    return buildOverview(tx, input, nativeCurrency, new Date().toISOString());
+    return buildOverview(tx, userId, input, nativeCurrency, new Date().toISOString());
   },
 };
 
