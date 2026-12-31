@@ -1,3 +1,4 @@
+import { IdSchema } from "@lino/contracts";
 import { ApiError } from "./errors";
 
 // Esquema mínimo compatible con los de Zod. Evita importar zod en la app.
@@ -26,4 +27,12 @@ export function parseValue<T>(raw: unknown, schema: RequestSchema<T>): T {
     throw new ApiError(400, "Datos inválidos", issues);
   }
   return result.data;
+}
+
+// Lee el id de una ruta dinámica y lo valida como UUID. Un id mal formado responde 404.
+export async function routeId(context: { params: Promise<{ id: string }> }): Promise<string> {
+  const { id } = await context.params;
+  const parsed = IdSchema.safeParse(id);
+  if (!parsed.success) throw new ApiError(404, "No encontrado");
+  return parsed.data;
 }

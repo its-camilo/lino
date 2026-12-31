@@ -293,6 +293,66 @@ export const auditLogs = pgTable(
     uniqueIndex("audit_logs_user_idempotency_uq")
       .on(t.userId, t.idempotencyKey)
       .where(sql`${t.idempotencyKey} IS NOT NULL`),
+    // Listado de la Bitácora, del más reciente al más antiguo.
+    index("audit_logs_user_created_idx").on(t.userId, t.createdAt.desc()),
     check("audit_logs_actor_type_check", sql`${t.actorType} IN ('ui', 'gemini_assistant', 'mcp_client')`),
+  ],
+);
+
+// ---------- MCP de Lino (M2) ----------
+
+// Solo se guarda el hash SHA-256 del token. El prefijo sirve para reconocerlo en la UI.
+export const mcpTokens = pgTable(
+  "mcp_tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    label: text("label").notNull(),
+    tokenPrefix: text("token_prefix").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    scopes: text("scopes").array().notNull(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("mcp_tokens_user_created_idx").on(t.userId, t.createdAt.desc()),
+    check(
+      "mcp_tokens_scopes_check",
+      sql`cardinality(${t.scopes}) >= 1 AND ${t.scopes} <@ ARRAY['lino:read', 'lino:write']::text[]`,
+    ),
+  ],
+);
+
+// Escrituras que esperan confirmación. Al aprobarse se registran en audit_logs.
+export const mcpPendingWrites = pgTable(
+  "mcp_pending_writes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenId: uuid("token_id").references(() => mcpTokens.id, { onDelete: "set null" }),
+    actorType: text("actor_type").notNull(),
+    actorLabel: text("actor_label").notNull(),
+    toolName: text("tool_name").notNull(),
+    inputJson: jsonb("input_json").notNull(),
+    summary: text("summary").notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    status: text("status").default("pending").notNull(),
+    auditLogId: uuid("audit_log_id").references(() => auditLogs.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("mcp_pending_writes_user_idempotency_uq").on(t.userId, t.idempotencyKey),
+    index("mcp_pending_writes_user_status_idx").on(t.userId, t.status, t.createdAt.desc()),
+    check(
+      "mcp_pending_writes_actor_type_check",
+      sql`${t.actorType} IN ('mcp_client', 'gemini_assistant')`,
+    ),
+    check("mcp_pending_writes_status_check", sql`${t.status} IN ('pending', 'approved', 'rejected')`),
   ],
 );

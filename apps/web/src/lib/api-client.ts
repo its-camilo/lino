@@ -1,4 +1,12 @@
 // Cliente HTTP para la API de Lino. Lanza ApiClientError con el mensaje que devuelve el servidor.
+import type {
+  AuditLogDto,
+  CreateMcpTokenInput,
+  McpTokenDto,
+  PendingWriteDto,
+  PendingWriteStatus,
+} from "@lino/contracts";
+import type { ApprovePendingWriteResponse, CreatedMcpTokenDto, RevertAuditResponse } from "./dto";
 
 export class ApiClientError extends Error {
   constructor(
@@ -44,4 +52,51 @@ export function errorText(error: unknown): string {
     return error.issues.length > 0 ? `${error.message}: ${error.issues.join("; ")}` : error.message;
   }
   return "No pudimos completar la acción. Revisa tu conexión e intenta de nuevo.";
+}
+
+// ---------- MCP de Lino: tokens ----------
+
+export function listMcpTokens(): Promise<McpTokenDto[]> {
+  return apiRequest<McpTokenDto[]>("/api/mcp-tokens");
+}
+
+export function createMcpToken(input: CreateMcpTokenInput): Promise<CreatedMcpTokenDto> {
+  return apiRequest<CreatedMcpTokenDto>("/api/mcp-tokens", { method: "POST", body: input });
+}
+
+export function revokeMcpToken(id: string): Promise<McpTokenDto> {
+  return apiRequest<McpTokenDto>(`/api/mcp-tokens/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+// ---------- Propuestas pendientes ----------
+
+// Sin estado devuelve todas. Con "pending" solo las abiertas.
+export function listPendingWrites(status?: PendingWriteStatus): Promise<PendingWriteDto[]> {
+  const query = status ? `?${new URLSearchParams({ status })}` : "";
+  return apiRequest<PendingWriteDto[]>(`/api/pending-writes${query}`);
+}
+
+export function approvePendingWrite(id: string): Promise<ApprovePendingWriteResponse> {
+  return apiRequest<ApprovePendingWriteResponse>(`/api/pending-writes/${encodeURIComponent(id)}/approve`, {
+    method: "POST",
+  });
+}
+
+export function rejectPendingWrite(id: string): Promise<PendingWriteDto> {
+  return apiRequest<PendingWriteDto>(`/api/pending-writes/${encodeURIComponent(id)}/reject`, { method: "POST" });
+}
+
+// ---------- Bitácora ----------
+
+export function listAuditLogs(limit?: number): Promise<AuditLogDto[]> {
+  const query = limit === undefined ? "" : `?${new URLSearchParams({ limit: String(limit) })}`;
+  return apiRequest<AuditLogDto[]>(`/api/audit${query}`);
+}
+
+// Revierte de forma atómica una entrada. Un reintento con la misma clave no vuelve a revertir.
+export function revertAuditEntry(id: string, idempotencyKey: string): Promise<RevertAuditResponse> {
+  return apiRequest<RevertAuditResponse>(`/api/audit/${encodeURIComponent(id)}/revert`, {
+    method: "POST",
+    body: { idempotencyKey },
+  });
 }

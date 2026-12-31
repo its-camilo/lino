@@ -46,6 +46,18 @@ export function formatDateOnly(date: string): string {
   return `${Number(day)} ${label} ${year}`;
 }
 
+// Fecha y hora en Bogotá para bitácora, propuestas y tokens. "30 dic 2026, 15:04".
+export function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleString("es-CO", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "America/Bogota",
+  });
+}
+
 // Día civil de Bogotá (UTC-05:00, sin horario de verano) para un instante ISO.
 export function bogotaDay(iso: string): string {
   return new Date(Date.parse(iso) - 5 * 3_600_000).toISOString().slice(0, 10);

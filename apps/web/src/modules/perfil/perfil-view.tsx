@@ -1,55 +1,52 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
-import { useRouter } from "next/navigation";
-import type { NativeCurrency, Theme } from "@lino/contracts";
-import { authClient } from "@/lib/auth-client";
-import { errorText } from "@/lib/api-client";
-import { THEME_LABELS } from "@/lib/theme";
+import { useCallback, useEffect, useState } from "react";
+import type { PendingWriteDto } from "@lino/contracts";
+import { errorText, listPendingWrites } from "@/lib/api-client";
 import { Avatar } from "@/shell/app-shell";
 import { useSettings } from "@/shell/settings-context";
+import { AjustesSection } from "./ajustes-section";
+import { BitacoraSection } from "./bitacora-section";
+import { IntegracionesSection } from "./integraciones-section";
+import { PendientesSection } from "./pendientes-section";
 
-const THEMES: Theme[] = ["claro", "oscuro", "buckme"];
-const CURRENCIES: NativeCurrency[] = ["COP", "USD"];
+type TabId = "ajustes" | "pendientes" | "integraciones" | "bitacora";
+
+const TABS: { id: TabId; label: string }[] = [
+  { id: "ajustes", label: "Ajustes" },
+  { id: "pendientes", label: "Pendientes" },
+  { id: "integraciones", label: "Integraciones" },
+  { id: "bitacora", label: "Bitácora" },
+];
 
 export function PerfilView() {
-  const { settings, user, update } = useSettings();
-  const router = useRouter();
-  const [name, setName] = useState(settings.displayName ?? user.name);
-  const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const { settings, user } = useSettings();
+  const [tab, setTab] = useState<TabId>("ajustes");
+  // Las propuestas se cargan aquí para que el contador de Pendientes aparezca sin abrir la pestaña.
+  const [writes, setWrites] = useState<PendingWriteDto[] | null>(null);
+  const [writesError, setWritesError] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
 
-  // Cada cambio se guarda al instante. El nombre se guarda con el botón porque es texto libre.
-  const change = async (patch: Parameters<typeof update>[0], label: string) => {
-    setError(null);
-    setMessage(null);
-    try {
-      await update(patch);
-      setMessage(label);
-    } catch (err) {
-      setError(errorText(err));
-    }
-  };
+  useEffect(() => {
+    let cancelled = false;
+    listPendingWrites()
+      .then((data) => {
+        if (!cancelled) {
+          setWrites(data);
+          setWritesError(null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setWritesError(errorText(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [version]);
 
-  const saveName = async (event: FormEvent) => {
-    event.preventDefault();
-    const trimmed = name.trim();
-    if (trimmed === "") {
-      setError("Escribe un nombre.");
-      return;
-    }
-    setSaving(true);
-    await change({ displayName: trimmed }, "Nombre guardado.");
-    setSaving(false);
-  };
+  const refreshWrites = useCallback(() => setVersion((v) => v + 1), []);
 
-  const signOut = async () => {
-    await authClient.signOut().catch(() => undefined);
-    router.replace("/login");
-    router.refresh();
-  };
-
+  const openCount = writes?.filter((write) => write.status === "pending").length ?? 0;
   const avatarSrc = settings.avatarUrl ?? user.image;
 
   return (
@@ -68,92 +65,35 @@ export function PerfilView() {
         </div>
       </section>
 
-      <section className="card" aria-label="Nombre">
-        <form onSubmit={saveName} className="row" style={{ alignItems: "flex-end" }}>
-          <label className="field" style={{ flex: "1 1 240px" }}>
-            <span>Nombre</span>
-            <input className="input" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
-          </label>
-          <button type="submit" className="btn btn-primary" disabled={saving}>
-            Guardar nombre
+      <div className="tabs" role="tablist" aria-label="Secciones de Perfil">
+        {TABS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            id={`tab-${item.id}`}
+            aria-selected={tab === item.id}
+            aria-controls={`panel-${item.id}`}
+            className="tab"
+            onClick={() => setTab(item.id)}
+          >
+            {item.label}
+            {item.id === "pendientes" && openCount > 0 && (
+              <span className="count-pill" aria-label={`${openCount} pendientes por revisar`}>
+                {openCount}
+              </span>
+            )}
           </button>
-        </form>
-      </section>
+        ))}
+      </div>
 
-      <section className="card" aria-label="Tema">
-        <p className="card-title">Tema</p>
-        <div className="theme-options" role="group" aria-label="Tema">
-          {THEMES.map((theme) => (
-            <button
-              key={theme}
-              type="button"
-              className="theme-card"
-              aria-pressed={settings.theme === theme}
-              onClick={() => change({ theme }, `Tema ${THEME_LABELS[theme]} aplicado.`)}
-            >
-              <div className="theme-preview" data-theme={theme}>
-                <div className="swatch-bar" />
-                <div className="swatch-card" />
-              </div>
-              <span className="theme-card-label">{THEME_LABELS[theme]}</span>
-            </button>
-          ))}
-        </div>
-      </section>
-
-      <section className="card" aria-label="Ajustes">
-        <div className="setting-row">
-          <div>
-            <p style={{ fontWeight: 600 }}>Moneda nativa</p>
-            <p className="muted" style={{ fontSize: 13 }}>Los totales se muestran en esta moneda.</p>
-          </div>
-          <div className="segmented" role="group" aria-label="Moneda nativa">
-            {CURRENCIES.map((currency) => (
-              <button
-                key={currency}
-                type="button"
-                aria-pressed={settings.nativeCurrency === currency}
-                onClick={() => change({ nativeCurrency: currency }, `Moneda ${currency} aplicada.`)}
-              >
-                {currency}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="setting-row">
-          <div>
-            <p style={{ fontWeight: 600 }}>Ocultar saldos</p>
-            <p className="muted" style={{ fontSize: 13 }}>Muestra puntos en lugar de montos.</p>
-          </div>
-          <label className="switch">
-            <input
-              type="checkbox"
-              role="switch"
-              checked={settings.hideBalances}
-              aria-label="Ocultar saldos"
-              onChange={(e) => change({ hideBalances: e.target.checked }, e.target.checked ? "Saldos ocultos." : "Saldos visibles.")}
-            />
-            <span />
-          </label>
-        </div>
-      </section>
-
-      {message && (
-        <p className="muted" role="status">
-          {message}
-        </p>
-      )}
-      {error && (
-        <p className="error-text" role="alert">
-          {error}
-        </p>
-      )}
-
-      <div>
-        <button type="button" className="btn btn-danger" onClick={signOut}>
-          Cerrar sesión
-        </button>
+      <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="tab-panel">
+        {tab === "ajustes" && <AjustesSection />}
+        {tab === "pendientes" && (
+          <PendientesSection writes={writes} error={writesError} onChanged={refreshWrites} />
+        )}
+        {tab === "integraciones" && <IntegracionesSection />}
+        {tab === "bitacora" && <BitacoraSection />}
       </div>
     </>
   );
