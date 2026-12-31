@@ -43,3 +43,8 @@ Fuente de verdad del producto: `/workspace/lino-docs/spec.md` (v1.1). Si una reg
 
 - `its-camilo/lino` es público. Antes de cada commit o push revisa que no haya secretos, datos personales ni capturas con saldos reales.
 - Licencia MIT.
+
+## Seguridad del entorno (obligatorio)
+
+- Nunca leas, listes, inspecciones ni imprimas variables de entorno (`env`, `printenv`, `process.env`, `set`, etc.) ni archivos `.env`, `.env.local` o similares.
+- Si necesitas saber qué variables usa el proyecto, consulta únicamente `.env.example` o `apps/web/src/server/env.ts`.

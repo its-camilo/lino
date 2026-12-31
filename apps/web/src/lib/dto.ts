@@ -1,5 +1,5 @@
 // Formas de respuesta de la API. Las usan el servidor y los componentes cliente.
-import type { Account, Transaction, UserSettings } from "@lino/contracts";
+import type { Account, McpTokenDto, PendingWriteDto, Transaction, UserSettings } from "@lino/contracts";
 import type { AccountTreeSummary, ForecastResult, VariationResult } from "@lino/core";
 
 export interface AccountTreeNodeDto extends Account {
@@ -34,3 +34,23 @@ export interface OverviewResponse {
 
 export type TransactionsResponse = Transaction[];
 export type SettingsResponse = UserSettings;
+
+// Respuesta de crear un token MCP. `token` es el valor en claro y solo llega en esta respuesta.
+export interface CreatedMcpTokenDto {
+  token: string;
+  mcpToken: McpTokenDto;
+}
+
+// Propuesta aprobada: la escritura ya corrió y dejó su entrada en la bitácora.
+export interface ApprovePendingWriteResponse {
+  proposal: PendingWriteDto;
+  result: unknown;
+  replayed: boolean;
+  auditLogId: string;
+}
+
+export interface RevertAuditResponse {
+  result: { revertedAuditId: string; revertedToolName: string | null };
+  replayed: boolean;
+  auditLogId: string;
+}

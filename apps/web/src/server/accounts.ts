@@ -6,6 +6,10 @@ import {
   type CreateAccountInput,
   type CurrencyCode,
   type UpdateAccountInput,
+  type UpdateCardDebtInput,
+  type UpdateManualBalanceInput,
+  type UpsertAccountMcpInput,
+  type UpsertCdtMcpInput,
 } from "@lino/contracts";
 import {
   type AccountRecord,
@@ -20,14 +24,45 @@ import {
 } from "@lino/core";
 import { accounts, cdts, type DbTransaction } from "@lino/db";
 import type { AccountTreeNodeDto, AccountsResponse } from "@/lib/dto";
+import { type AuditActor, idempotentWrite, type WriteOutcome, type WriteResult } from "./audit";
 import { ApiError } from "./errors";
-import { idempotentWrite } from "./audit";
 
 type AccountRow = typeof accounts.$inferSelect;
 type CdtRow = typeof cdts.$inferSelect;
 
 // Pasivos: su saldo es la deuda y resta en el neto. Su cupo suma al poder de compra.
 const LIABILITY_KINDS: ReadonlySet<AccountKind> = new Set<AccountKind>(["credit_card", "loan"]);
+
+// Estado previo completo de una cuenta y de su detalle CDT. Solo tiene campos mutables
+// (sin id, usuario ni fecha de creación), así que restaurarlo deja la fila como estaba.
+export interface AccountSnapshot {
+  account: {
+    parentId: string | null;
+    name: string;
+    kind: string;
+    institution: string | null;
+    currency: string;
+    ownBalance: string;
+    syncSource: string;
+    externalRef: string | null;
+    creditLimit: string | null;
+    currentDebt: string | null;
+    cardType: string | null;
+    billingDay: number | null;
+    dueDay: number | null;
+    isLiability: boolean;
+    archivedAt: string | null;
+  };
+  cdt: {
+    principal: string;
+    annualRateEa: string;
+    termDays: number;
+    startDate: string;
+    maturityDate: string;
+    withholdingTaxRate: string;
+    status: string;
+  } | null;
+}
 
 export function toMoney(value: string): string {
   return toFixed(dec(value), MONEY_SCALE);
@@ -78,6 +113,39 @@ function toRecord(row: AccountRow): AccountRecord {
     isLiability: row.isLiability,
     creditLimit: row.creditLimit,
     currentDebt: row.currentDebt,
+  };
+}
+
+function toSnapshot(row: AccountRow, cdt: CdtRow | undefined): AccountSnapshot {
+  return {
+    account: {
+      parentId: row.parentId,
+      name: row.name,
+      kind: row.kind,
+      institution: row.institution,
+      currency: row.currency,
+      ownBalance: row.ownBalance,
+      syncSource: row.syncSource,
+      externalRef: row.externalRef,
+      creditLimit: row.creditLimit,
+      currentDebt: row.currentDebt,
+      cardType: row.cardType,
+      billingDay: row.billingDay,
+      dueDay: row.dueDay,
+      isLiability: row.isLiability,
+      archivedAt: row.archivedAt?.toISOString() ?? null,
+    },
+    cdt: cdt
+      ? {
+          principal: cdt.principal,
+          annualRateEa: cdt.annualRateEa,
+          termDays: cdt.termDays,
+          startDate: cdt.startDate,
+          maturityDate: cdt.maturityDate,
+          withholdingTaxRate: cdt.withholdingTaxRate,
+          status: cdt.status,
+        }
+      : null,
   };
 }
 
@@ -143,177 +211,325 @@ export async function loadAccountDto(tx: DbTransaction, id: string): Promise<Acc
   return toAccountDto(row, cdt);
 }
 
-export function createAccount(tx: DbTransaction, userId: string, input: CreateAccountInput) {
-  return idempotentWrite(
-    tx,
-    { userId, toolName: "accounts.create", entityType: "account", idempotencyKey: input.idempotencyKey },
-    async () => {
-      const liability = LIABILITY_KINDS.has(input.kind);
-      if (input.isLiability !== undefined && input.isLiability !== liability) {
-        throw new ApiError(422, "El tipo de cuenta define si es un pasivo");
-      }
-      if (liability && input.ownBalance !== undefined) {
-        throw new ApiError(422, "En un pasivo se registra la deuda actual, no el saldo");
-      }
-      if (!liability && input.currentDebt !== undefined) {
-        throw new ApiError(422, "Solo los pasivos tienen deuda actual");
-      }
-      if (input.kind !== "credit_card" && (input.creditLimit ?? input.cardType ?? input.billingDay ?? input.dueDay) != null) {
-        throw new ApiError(422, "Cupo, tipo y fechas de corte solo aplican a tarjetas de crédito");
-      }
-      if (input.kind === "cdt" && !input.cdt) throw new ApiError(422, "Un CDT requiere su detalle");
-      if (input.kind !== "cdt" && input.cdt) throw new ApiError(422, "Solo un CDT lleva detalle de CDT");
-
-      if (input.parentId) {
-        const parent = await findRow(tx, input.parentId);
-        if (!parent || parent.archivedAt) throw new ApiError(422, "La cuenta padre no existe o está archivada");
-      }
-
-      const cdt = input.cdt;
-      const ownBalance = input.ownBalance ?? cdt?.principal ?? "0";
-
-      const [row] = await tx
-        .insert(accounts)
-        .values({
-          userId,
-          parentId: input.parentId ?? null,
-          name: input.name,
-          kind: input.kind,
-          institution: input.institution ?? null,
-          currency: input.currency,
-          ownBalance: toMoney(ownBalance),
-          currentDebt: liability ? toMoney(input.currentDebt ?? "0") : null,
-          isLiability: liability,
-          creditLimit: input.creditLimit ?? null,
-          cardType: input.cardType ?? null,
-          billingDay: input.billingDay ?? null,
-          dueDay: input.dueDay ?? null,
-          syncSource: "manual",
-        })
-        .returning();
-      if (!row) throw new Error("La inserción de la cuenta no devolvió filas");
-
-      if (cdt) {
-        await tx.insert(cdts).values({
-          accountId: row.id,
-          userId,
-          principal: toMoney(cdt.principal),
-          annualRateEa: cdt.annualRateEa,
-          termDays: cdt.termDays,
-          startDate: cdt.startDate,
-          maturityDate: cdt.maturityDate,
-          withholdingTaxRate: cdt.withholdingTaxRate,
-          status: cdt.status,
-        });
-      }
-
-      return { result: await loadAccountDto(tx, row.id), entityId: row.id, before: null };
-    },
-  );
+// Estado completo de la cuenta y de su CDT, tal como está ahora. Sirve de "antes" en la bitácora.
+export async function snapshotAccount(tx: DbTransaction, id: string): Promise<AccountSnapshot> {
+  const row = await findRow(tx, id);
+  if (!row) throw new ApiError(404, "Cuenta no encontrada");
+  const [cdt] = await tx.select().from(cdts).where(eq(cdts.accountId, id)).limit(1);
+  return toSnapshot(row, cdt);
 }
 
-export function updateAccount(tx: DbTransaction, userId: string, input: UpdateAccountInput) {
-  return idempotentWrite(
-    tx,
-    { userId, toolName: "accounts.update", entityType: "account", idempotencyKey: input.idempotencyKey },
-    async () => {
-      const existing = await findActiveRow(tx, input.id);
-      const before = await loadAccountDto(tx, input.id);
-      const liability = existing.isLiability;
+// Devuelve la cuenta y su CDT al estado del snapshot. Lo usa la reversión atómica.
+export async function restoreAccountSnapshot(
+  tx: DbTransaction,
+  userId: string,
+  accountId: string,
+  snapshot: AccountSnapshot,
+): Promise<void> {
+  const restored = await tx
+    .update(accounts)
+    .set({
+      ...snapshot.account,
+      archivedAt: snapshot.account.archivedAt ? new Date(snapshot.account.archivedAt) : null,
+      updatedAt: new Date(),
+    })
+    .where(eq(accounts.id, accountId))
+    .returning({ id: accounts.id });
+  if (restored.length === 0) throw new ApiError(409, "La cuenta ya no existe");
 
-      if (input.kind !== undefined && input.kind !== existing.kind) {
-        throw new ApiError(422, "El tipo de cuenta no se puede cambiar; crea una cuenta nueva");
-      }
-      if (input.currency !== undefined && input.currency !== existing.currency) {
-        throw new ApiError(422, "La moneda de una cuenta no se puede cambiar; crea una cuenta nueva");
-      }
-      if (input.isLiability !== undefined && input.isLiability !== liability) {
-        throw new ApiError(422, "El tipo de cuenta define si es un pasivo");
-      }
-      if (liability && input.ownBalance !== undefined) {
-        throw new ApiError(422, "En un pasivo se edita la deuda actual, no el saldo");
-      }
-      if (!liability && input.currentDebt !== undefined) {
-        throw new ApiError(422, "Solo los pasivos tienen deuda actual");
-      }
-      if (existing.kind !== "credit_card" && (input.creditLimit ?? input.cardType ?? input.billingDay ?? input.dueDay) != null) {
-        throw new ApiError(422, "Cupo, tipo y fechas de corte solo aplican a tarjetas de crédito");
-      }
-      if (input.cdt !== undefined && existing.kind !== "cdt") {
-        throw new ApiError(422, "Solo un CDT lleva detalle de CDT");
-      }
-
-      const set: Partial<typeof accounts.$inferInsert> = { updatedAt: new Date() };
-      if (input.name !== undefined) set.name = input.name;
-      if (input.institution !== undefined) set.institution = input.institution ?? null;
-      if (input.ownBalance !== undefined) set.ownBalance = toMoney(input.ownBalance);
-      if (input.currentDebt !== undefined) set.currentDebt = toMoney(input.currentDebt);
-      if (input.creditLimit !== undefined) set.creditLimit = input.creditLimit === null ? null : toMoney(input.creditLimit);
-      if (input.cardType !== undefined) set.cardType = input.cardType ?? null;
-      if (input.billingDay !== undefined) set.billingDay = input.billingDay ?? null;
-      if (input.dueDay !== undefined) set.dueDay = input.dueDay ?? null;
-
-      if (input.parentId !== undefined && input.parentId !== existing.parentId) {
-        if (input.parentId !== null) {
-          const parent = await findRow(tx, input.parentId);
-          if (!parent || parent.archivedAt) throw new ApiError(422, "La cuenta padre no existe o está archivada");
-        }
-        const active = await listActiveAccounts(tx);
-        if (wouldCreateCycle(active.rows.map(toRecord), input.id, input.parentId)) {
-          throw new ApiError(422, "Ese padre crearía un ciclo en el árbol de cuentas");
-        }
-        set.parentId = input.parentId;
-      }
-
-      // El valor de un CDT es su capital hasta que se devengue el interés (M3). Si cambia el capital
-      // y no llega un saldo explícito, el saldo propio sigue al capital.
-      if (input.cdt && input.ownBalance === undefined) set.ownBalance = toMoney(input.cdt.principal);
-
-      await tx.update(accounts).set(set).where(eq(accounts.id, input.id));
-
-      if (input.cdt) {
-        const cdt = input.cdt;
-        await tx
-          .update(cdts)
-          .set({
-            principal: toMoney(cdt.principal),
-            annualRateEa: cdt.annualRateEa,
-            termDays: cdt.termDays,
-            startDate: cdt.startDate,
-            maturityDate: cdt.maturityDate,
-            withholdingTaxRate: cdt.withholdingTaxRate,
-            status: cdt.status,
-          })
-          .where(eq(cdts.accountId, input.id));
-      }
-
-      return { result: await loadAccountDto(tx, input.id), entityId: input.id, before };
-    },
-  );
-}
-
-export function archiveAccount(tx: DbTransaction, userId: string, id: string, idempotencyKey: string) {
-  return idempotentWrite(tx, { userId, toolName: "accounts.archive", entityType: "account", idempotencyKey }, async () => {
-    const existing = await findActiveRow(tx, id);
-    const before = await loadAccountDto(tx, id);
-
-    const [child] = await tx
-      .select({ id: accounts.id })
-      .from(accounts)
-      .where(and(eq(accounts.parentId, id), isNull(accounts.archivedAt)))
-      .limit(1);
-    if (child) throw new ApiError(409, "Archiva o mueve primero las subcuentas");
-
-    // Archivar quita el valor del total. Si quedó saldo, el usuario debe llevarlo a cero antes.
-    const balance = existing.isLiability ? (existing.currentDebt ?? "0") : existing.ownBalance;
-    if (!isZero(dec(balance))) throw new ApiError(409, "Deja el saldo en cero antes de archivar");
-
+  if (snapshot.cdt) {
     await tx
-      .update(accounts)
-      .set({ archivedAt: new Date(), updatedAt: new Date() })
-      .where(eq(accounts.id, id));
-
-    return { result: await loadAccountDto(tx, id), entityId: id, before };
-  });
+      .insert(cdts)
+      .values({ accountId, userId, ...snapshot.cdt })
+      .onConflictDoUpdate({ target: cdts.accountId, set: snapshot.cdt });
+  } else {
+    await tx.delete(cdts).where(eq(cdts.accountId, accountId));
+  }
 }
 
+async function createAccountRecord(
+  tx: DbTransaction,
+  userId: string,
+  input: CreateAccountInput,
+): Promise<WriteOutcome<Account>> {
+  const liability = LIABILITY_KINDS.has(input.kind);
+  if (input.isLiability !== undefined && input.isLiability !== liability) {
+    throw new ApiError(422, "El tipo de cuenta define si es un pasivo");
+  }
+  if (liability && input.ownBalance !== undefined) {
+    throw new ApiError(422, "En un pasivo se registra la deuda actual, no el saldo");
+  }
+  if (!liability && input.currentDebt !== undefined) {
+    throw new ApiError(422, "Solo los pasivos tienen deuda actual");
+  }
+  if (input.kind !== "credit_card" && (input.creditLimit ?? input.cardType ?? input.billingDay ?? input.dueDay) != null) {
+    throw new ApiError(422, "Cupo, tipo y fechas de corte solo aplican a tarjetas de crédito");
+  }
+  if (input.kind === "cdt" && !input.cdt) throw new ApiError(422, "Un CDT requiere su detalle");
+  if (input.kind !== "cdt" && input.cdt) throw new ApiError(422, "Solo un CDT lleva detalle de CDT");
+
+  if (input.parentId) {
+    const parent = await findRow(tx, input.parentId);
+    if (!parent || parent.archivedAt) throw new ApiError(422, "La cuenta padre no existe o está archivada");
+  }
+
+  const cdt = input.cdt;
+  const ownBalance = input.ownBalance ?? cdt?.principal ?? "0";
+
+  const [row] = await tx
+    .insert(accounts)
+    .values({
+      userId,
+      parentId: input.parentId ?? null,
+      name: input.name,
+      kind: input.kind,
+      institution: input.institution ?? null,
+      currency: input.currency,
+      ownBalance: toMoney(ownBalance),
+      currentDebt: liability ? toMoney(input.currentDebt ?? "0") : null,
+      isLiability: liability,
+      creditLimit: input.creditLimit ?? null,
+      cardType: input.cardType ?? null,
+      billingDay: input.billingDay ?? null,
+      dueDay: input.dueDay ?? null,
+      syncSource: "manual",
+    })
+    .returning();
+  if (!row) throw new Error("La inserción de la cuenta no devolvió filas");
+
+  if (cdt) {
+    await tx.insert(cdts).values({
+      accountId: row.id,
+      userId,
+      principal: toMoney(cdt.principal),
+      annualRateEa: cdt.annualRateEa,
+      termDays: cdt.termDays,
+      startDate: cdt.startDate,
+      maturityDate: cdt.maturityDate,
+      withholdingTaxRate: cdt.withholdingTaxRate,
+      status: cdt.status,
+    });
+  }
+
+  return { result: await loadAccountDto(tx, row.id), entityId: row.id, before: null };
+}
+
+async function updateAccountRecord(tx: DbTransaction, input: UpdateAccountInput): Promise<WriteOutcome<Account>> {
+  const existing = await findActiveRow(tx, input.id);
+  const before = await snapshotAccount(tx, input.id);
+  const liability = existing.isLiability;
+
+  if (input.kind !== undefined && input.kind !== existing.kind) {
+    throw new ApiError(422, "El tipo de cuenta no se puede cambiar; crea una cuenta nueva");
+  }
+  if (input.currency !== undefined && input.currency !== existing.currency) {
+    throw new ApiError(422, "La moneda de una cuenta no se puede cambiar; crea una cuenta nueva");
+  }
+  if (input.isLiability !== undefined && input.isLiability !== liability) {
+    throw new ApiError(422, "El tipo de cuenta define si es un pasivo");
+  }
+  if (liability && input.ownBalance !== undefined) {
+    throw new ApiError(422, "En un pasivo se edita la deuda actual, no el saldo");
+  }
+  if (!liability && input.currentDebt !== undefined) {
+    throw new ApiError(422, "Solo los pasivos tienen deuda actual");
+  }
+  if (existing.kind !== "credit_card" && (input.creditLimit ?? input.cardType ?? input.billingDay ?? input.dueDay) != null) {
+    throw new ApiError(422, "Cupo, tipo y fechas de corte solo aplican a tarjetas de crédito");
+  }
+  if (input.cdt !== undefined && existing.kind !== "cdt") {
+    throw new ApiError(422, "Solo un CDT lleva detalle de CDT");
+  }
+
+  const set: Partial<typeof accounts.$inferInsert> = { updatedAt: new Date() };
+  if (input.name !== undefined) set.name = input.name;
+  if (input.institution !== undefined) set.institution = input.institution ?? null;
+  if (input.ownBalance !== undefined) set.ownBalance = toMoney(input.ownBalance);
+  if (input.currentDebt !== undefined) set.currentDebt = toMoney(input.currentDebt);
+  if (input.creditLimit !== undefined) set.creditLimit = input.creditLimit === null ? null : toMoney(input.creditLimit);
+  if (input.cardType !== undefined) set.cardType = input.cardType ?? null;
+  if (input.billingDay !== undefined) set.billingDay = input.billingDay ?? null;
+  if (input.dueDay !== undefined) set.dueDay = input.dueDay ?? null;
+
+  if (input.parentId !== undefined && input.parentId !== existing.parentId) {
+    if (input.parentId !== null) {
+      const parent = await findRow(tx, input.parentId);
+      if (!parent || parent.archivedAt) throw new ApiError(422, "La cuenta padre no existe o está archivada");
+    }
+    const active = await listActiveAccounts(tx);
+    if (wouldCreateCycle(active.rows.map(toRecord), input.id, input.parentId)) {
+      throw new ApiError(422, "Ese padre crearía un ciclo en el árbol de cuentas");
+    }
+    set.parentId = input.parentId;
+  }
+
+  // El valor de un CDT es su capital hasta que se devengue el interés (M3). Si cambia el capital
+  // y no llega un saldo explícito, el saldo propio sigue al capital.
+  if (input.cdt && input.ownBalance === undefined) set.ownBalance = toMoney(input.cdt.principal);
+
+  await tx.update(accounts).set(set).where(eq(accounts.id, input.id));
+
+  if (input.cdt) {
+    const cdt = input.cdt;
+    await tx
+      .update(cdts)
+      .set({
+        principal: toMoney(cdt.principal),
+        annualRateEa: cdt.annualRateEa,
+        termDays: cdt.termDays,
+        startDate: cdt.startDate,
+        maturityDate: cdt.maturityDate,
+        withholdingTaxRate: cdt.withholdingTaxRate,
+        status: cdt.status,
+      })
+      .where(eq(cdts.accountId, input.id));
+  }
+
+  return { result: await loadAccountDto(tx, input.id), entityId: input.id, before };
+}
+
+export function createAccount(tx: DbTransaction, userId: string, input: CreateAccountInput, actor?: AuditActor) {
+  return idempotentWrite(
+    tx,
+    { ...actor, userId, toolName: "accounts.create", entityType: "account", idempotencyKey: input.idempotencyKey },
+    () => createAccountRecord(tx, userId, input),
+  );
+}
+
+export function updateAccount(tx: DbTransaction, userId: string, input: UpdateAccountInput, actor?: AuditActor) {
+  return idempotentWrite(
+    tx,
+    { ...actor, userId, toolName: "accounts.update", entityType: "account", idempotencyKey: input.idempotencyKey },
+    () => updateAccountRecord(tx, input),
+  );
+}
+
+export function archiveAccount(
+  tx: DbTransaction,
+  userId: string,
+  id: string,
+  idempotencyKey: string,
+  actor?: AuditActor,
+) {
+  return idempotentWrite(
+    tx,
+    { ...actor, userId, toolName: "accounts.archive", entityType: "account", idempotencyKey },
+    async () => {
+      const existing = await findActiveRow(tx, id);
+      const before = await snapshotAccount(tx, id);
+
+      const [child] = await tx
+        .select({ id: accounts.id })
+        .from(accounts)
+        .where(and(eq(accounts.parentId, id), isNull(accounts.archivedAt)))
+        .limit(1);
+      if (child) throw new ApiError(409, "Archiva o mueve primero las subcuentas");
+
+      // Archivar quita el valor del total. Si quedó saldo, el usuario debe llevarlo a cero antes.
+      const balance = existing.isLiability ? (existing.currentDebt ?? "0") : existing.ownBalance;
+      if (!isZero(dec(balance))) throw new ApiError(409, "Deja el saldo en cero antes de archivar");
+
+      await tx
+        .update(accounts)
+        .set({ archivedAt: new Date(), updatedAt: new Date() })
+        .where(eq(accounts.id, id));
+
+      return { result: await loadAccountDto(tx, id), entityId: id, before };
+    },
+  );
+}
+
+// ---------- Escrituras de las herramientas MCP ----------
+
+// Crea la cuenta si no llega id y la actualiza si llega. Ambos casos quedan como "accounts.upsert".
+export function upsertAccountMcp(
+  tx: DbTransaction,
+  userId: string,
+  input: UpsertAccountMcpInput,
+  actor: AuditActor,
+): Promise<WriteResult<Account>> {
+  const { id, ...fields } = input;
+  return idempotentWrite(
+    tx,
+    { ...actor, userId, toolName: "accounts.upsert", entityType: "account", idempotencyKey: input.idempotencyKey },
+    () => {
+      if (id !== undefined) return updateAccountRecord(tx, { ...fields, id });
+      const { name, kind, currency } = fields;
+      if (name === undefined || kind === undefined || currency === undefined) {
+        throw new ApiError(422, "Para crear una cuenta faltan nombre, tipo o moneda");
+      }
+      return createAccountRecord(tx, userId, { ...fields, name, kind, currency });
+    },
+  );
+}
+
+// Crea o actualiza un nodo CDT. Su padre es la cuenta o cajita donde vive.
+export function upsertCdtMcp(
+  tx: DbTransaction,
+  userId: string,
+  input: UpsertCdtMcpInput,
+  actor: AuditActor,
+): Promise<WriteResult<Account>> {
+  const { id, ...fields } = input;
+  return idempotentWrite(
+    tx,
+    { ...actor, userId, toolName: "cdts.upsert", entityType: "account", idempotencyKey: input.idempotencyKey },
+    () => {
+      if (id !== undefined) return updateAccountRecord(tx, { ...fields, id });
+      return createAccountRecord(tx, userId, { ...fields, kind: "cdt" });
+    },
+  );
+}
+
+export function updateManualBalance(
+  tx: DbTransaction,
+  userId: string,
+  input: UpdateManualBalanceInput,
+  actor: AuditActor,
+): Promise<WriteResult<Account>> {
+  return idempotentWrite(
+    tx,
+    { ...actor, userId, toolName: "accounts.update_balance", entityType: "account", idempotencyKey: input.idempotencyKey },
+    async () => {
+      const existing = await findActiveRow(tx, input.accountId);
+      if (existing.isLiability) throw new ApiError(422, "En un pasivo se edita la deuda actual, no el saldo");
+      const before = await snapshotAccount(tx, input.accountId);
+
+      await tx
+        .update(accounts)
+        .set({ ownBalance: toMoney(input.ownBalance), updatedAt: new Date() })
+        .where(eq(accounts.id, input.accountId));
+
+      return { result: await loadAccountDto(tx, input.accountId), entityId: input.accountId, before };
+    },
+  );
+}
+
+export function updateCardDebt(
+  tx: DbTransaction,
+  userId: string,
+  input: UpdateCardDebtInput,
+  actor: AuditActor,
+): Promise<WriteResult<Account>> {
+  return idempotentWrite(
+    tx,
+    { ...actor, userId, toolName: "accounts.update_card_debt", entityType: "account", idempotencyKey: input.idempotencyKey },
+    async () => {
+      const existing = await findActiveRow(tx, input.accountId);
+      if (!existing.isLiability) throw new ApiError(422, "Solo los pasivos tienen deuda actual");
+      if (input.creditLimit !== undefined && existing.kind !== "credit_card") {
+        throw new ApiError(422, "El cupo solo aplica a tarjetas de crédito");
+      }
+      const before = await snapshotAccount(tx, input.accountId);
+
+      const set: Partial<typeof accounts.$inferInsert> = {
+        currentDebt: toMoney(input.currentDebt),
+        updatedAt: new Date(),
+      };
+      if (input.creditLimit !== undefined) set.creditLimit = toMoney(input.creditLimit);
+      await tx.update(accounts).set(set).where(eq(accounts.id, input.accountId));
+
+      return { result: await loadAccountDto(tx, input.accountId), entityId: input.accountId, before };
+    },
+  );
+}

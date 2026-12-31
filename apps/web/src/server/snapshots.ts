@@ -1,5 +1,5 @@
-import { and, eq, gte, lt } from "drizzle-orm";
-import { CurrencyCodeSchema } from "@lino/contracts";
+import { and, desc, eq, gte, lte, lt } from "drizzle-orm";
+import { CurrencyCodeSchema, type DailySnapshot, type SnapshotsQuery } from "@lino/contracts";
 import { add, convertAmount, dec, type Dec, MONEY_SCALE, resolveFxRate, sub, toFixed } from "@lino/core";
 import {
   dailyAccountSnapshots,
@@ -142,4 +142,28 @@ export async function snapshotUser(db: Db, userId: string, today: string): Promi
 export async function listUserIds(db: Db): Promise<string[]> {
   const rows = await db.select({ id: users.id }).from(users);
   return rows.map((row) => row.id);
+}
+
+// Snapshots guardados del usuario, del más reciente al más antiguo. Sin filtro de fechas, los últimos `limit` días.
+export async function listDailySnapshots(tx: DbTransaction, query: SnapshotsQuery): Promise<DailySnapshot[]> {
+  const rows = await tx
+    .select({
+      date: dailySnapshots.date,
+      grossBalance: dailySnapshots.grossBalance,
+      totalDebt: dailySnapshots.totalDebt,
+      netWorth: dailySnapshots.netWorth,
+      availableCredit: dailySnapshots.availableCredit,
+      buyingPower: dailySnapshots.buyingPower,
+      netExternalFlow: dailySnapshots.netExternalFlow,
+    })
+    .from(dailySnapshots)
+    .where(
+      and(
+        query.from ? gte(dailySnapshots.date, query.from) : undefined,
+        query.to ? lte(dailySnapshots.date, query.to) : undefined,
+      ),
+    )
+    .orderBy(desc(dailySnapshots.date))
+    .limit(query.limit);
+  return rows;
 }

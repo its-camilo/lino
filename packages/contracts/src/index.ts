@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+// Las apps definen esquemas (p. ej. entradas de herramientas MCP) sin dependencia directa de zod.
+export { z };
+
 // Contratos compartidos (web, API, MCP, iOS).
 // Montos, tasas y FX van como texto decimal para no perder precisión (numeric en Postgres).
 // Las tasas son fracciones: 0.105 equivale a 10,5 % E.A.
@@ -111,16 +114,19 @@ export const AccountSchema = z.object({
 
 // Escrituras: idempotencyKey es obligatoria (spec 7.3).
 // Un nodo de tipo cdt exige su detalle; los demás tipos no lo llevan.
-export const CreateAccountInputSchema = AccountInputFields.extend({
-  idempotencyKey: IdempotencyKeySchema,
-}).superRefine((input, ctx) => {
+function refineCdtDetail(input: { kind?: AccountKind; cdt?: CdtDetail }, ctx: z.RefinementCtx): void {
   if (input.kind === "cdt" && !input.cdt) {
     ctx.addIssue({ code: "custom", message: "Una cuenta tipo cdt requiere su detalle", path: ["cdt"] });
   }
   if (input.kind !== "cdt" && input.cdt) {
     ctx.addIssue({ code: "custom", message: "Solo una cuenta tipo cdt lleva detalle de CDT", path: ["cdt"] });
   }
-});
+}
+
+export const CreateAccountInputSchema = AccountInputFields.extend({
+  idempotencyKey: IdempotencyKeySchema,
+}).superRefine(refineCdtDetail);
+
 
 export const UpdateAccountInputSchema = AccountInputFields.partial().extend({
   id: IdSchema,
@@ -168,6 +174,21 @@ export const TransactionSchema = z.object({
 });
 
 // Monto positivo salvo en ajustes de valoración, que pueden ser negativos.
+// Origen y destino deben ser distintos cuando ambos vienen en la entrada.
+function refineTransactionRules(
+  input: { type?: TransactionType; amount?: string; fromAccountId?: string | null; toAccountId?: string | null },
+  ctx: z.RefinementCtx,
+): void {
+  if (input.type !== undefined && input.type !== "valuation_adjustment" && input.amount !== undefined) {
+    if (Number(input.amount) <= 0) {
+      ctx.addIssue({ code: "custom", message: "El monto debe ser mayor que cero", path: ["amount"] });
+    }
+  }
+  if (input.fromAccountId && input.fromAccountId === input.toAccountId) {
+    ctx.addIssue({ code: "custom", message: "Origen y destino deben ser cuentas distintas", path: ["toAccountId"] });
+  }
+}
+
 export const CreateTransactionInputSchema = z
   .strictObject({
     idempotencyKey: IdempotencyKeySchema,
@@ -185,17 +206,38 @@ export const CreateTransactionInputSchema = z
     taxCategory: z.string().trim().min(1).max(80).nullish(),
   })
   .superRefine((input, ctx) => {
-    if (input.type !== "valuation_adjustment" && Number(input.amount) <= 0) {
-      ctx.addIssue({ code: "custom", message: "El monto debe ser mayor que cero", path: ["amount"] });
-    }
-    if (input.fromAccountId && input.fromAccountId === input.toAccountId) {
-      ctx.addIssue({ code: "custom", message: "Origen y destino deben ser cuentas distintas", path: ["toAccountId"] });
-    }
+    // En la creación el tipo siempre viene, así que la regla del monto siempre aplica.
+    refineTransactionRules(input, ctx);
   });
+
+// Edición parcial de un movimiento. Las reglas de monto solo se comprueban si llegan
+// tipo y monto juntos; si llega solo el monto, el servicio valida contra el tipo guardado.
+export const UpdateTransactionInputSchema = z
+  .strictObject(TransactionFields)
+  .partial()
+  .extend({ id: IdSchema, idempotencyKey: IdempotencyKeySchema })
+  .superRefine((input, ctx) => refineTransactionRules(input, ctx));
 
 export const TransactionsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
+
+// Filtros de list_transactions (MCP). Las fechas son YYYY-MM-DD.
+export const ListTransactionsFilterSchema = z
+  .strictObject({
+    accountId: IdSchema.optional(),
+    type: TransactionTypeSchema.optional(),
+    category: z.string().trim().min(1).max(80).optional(),
+    from: DateOnlySchema.optional(),
+    to: DateOnlySchema.optional(),
+    search: z.string().trim().min(1).max(120).optional(),
+    limit: z.coerce.number().int().min(1).max(200).default(50),
+  })
+  .refine((f) => f.from === undefined || f.to === undefined || f.from <= f.to, {
+    message: "La fecha inicial no puede ser posterior a la final",
+    path: ["from"],
+  });
+
 
 // ---------- FX, snapshots y ajustes ----------
 
@@ -239,6 +281,134 @@ export const UpdateUserSettingsInputSchema = z
   .partial()
   .extend({ idempotencyKey: IdempotencyKeySchema });
 
+// ---------- MCP de Lino (M2) ----------
+
+export const McpScopeSchema = z.enum(["lino:read", "lino:write"]);
+
+export const CreateMcpTokenInputSchema = z.strictObject({
+  label: z.string().trim().min(1).max(80),
+  scopes: z
+    .array(McpScopeSchema)
+    .min(1)
+    .refine((s) => new Set(s).size === s.length, "Los scopes no pueden repetirse"),
+});
+
+export const McpTokenDtoSchema = z.object({
+  id: IdSchema,
+  label: z.string(),
+  tokenPrefix: z.string(),
+  scopes: z.array(McpScopeSchema).min(1),
+  lastUsedAt: DateTimeSchema.nullable(),
+  revokedAt: DateTimeSchema.nullable(),
+  createdAt: DateTimeSchema,
+});
+
+// Upsert de cuenta (no cdt, que tiene su propia herramienta). Sin id se crea y exige
+// los campos base; con id se actualiza y solo cambian los campos enviados.
+export const UpsertAccountMcpInputSchema = AccountInputFields.omit({ cdt: true })
+  .partial()
+  .extend({ id: IdSchema.optional(), idempotencyKey: IdempotencyKeySchema })
+  .superRefine((input, ctx) => {
+    if (input.id === undefined) {
+      for (const field of ["name", "kind", "currency"] as const) {
+        if (input[field] === undefined) {
+          ctx.addIssue({ code: "custom", message: "Al crear una cuenta este campo es obligatorio", path: [field] });
+        }
+      }
+    }
+    if (input.kind === "cdt") {
+      ctx.addIssue({ code: "custom", message: "Las cuentas tipo cdt se crean con upsert_cdt", path: ["kind"] });
+    }
+  });
+
+// Upsert de nodo CDT. parentId es la cuenta o cajita donde vive el CDT.
+export const UpsertCdtMcpInputSchema = z.strictObject({
+  id: IdSchema.optional(),
+  parentId: IdSchema,
+  name: z.string().trim().min(1).max(120),
+  institution: z.string().trim().min(1).max(120).nullish(),
+  currency: CurrencyCodeSchema,
+  cdt: CdtDetailSchema,
+  idempotencyKey: IdempotencyKeySchema,
+});
+
+export const UpdateManualBalanceInputSchema = z.strictObject({
+  accountId: IdSchema,
+  ownBalance: DecimalSchema,
+  idempotencyKey: IdempotencyKeySchema,
+});
+
+export const UpdateCardDebtInputSchema = z.strictObject({
+  accountId: IdSchema,
+  currentDebt: NonNegativeDecimalSchema,
+  creditLimit: NonNegativeDecimalSchema.optional(),
+  idempotencyKey: IdempotencyKeySchema,
+});
+
+export const RevertAuditEntryInputSchema = z.strictObject({
+  auditId: IdSchema,
+  idempotencyKey: IdempotencyKeySchema,
+});
+
+export const AuditActorTypeSchema = z.enum(["ui", "gemini_assistant", "mcp_client"]);
+
+export const AuditLogDtoSchema = z.object({
+  id: IdSchema,
+  actorType: AuditActorTypeSchema,
+  actorLabel: z.string().nullable(),
+  toolName: z.string().nullable(),
+  entityType: z.string(),
+  entityId: z.string().nullable(),
+  beforeJson: z.json().nullable(),
+  afterJson: z.json().nullable(),
+  idempotencyKey: z.string().nullable(),
+  confirmedAt: DateTimeSchema.nullable(),
+  revertedAt: DateTimeSchema.nullable(),
+  createdAt: DateTimeSchema,
+});
+
+export const PendingWriteStatusSchema = z.enum(["pending", "approved", "rejected"]);
+
+export const PendingWriteActorTypeSchema = z.enum(["mcp_client", "gemini_assistant"]);
+
+export const PendingWriteDtoSchema = z.object({
+  id: IdSchema,
+  actorType: PendingWriteActorTypeSchema,
+  actorLabel: z.string(),
+  toolName: z.string(),
+  inputJson: z.record(z.string(), z.json()),
+  summary: z.string(),
+  status: PendingWriteStatusSchema,
+  auditLogId: IdSchema.nullable(),
+  createdAt: DateTimeSchema,
+  decidedAt: DateTimeSchema.nullable(),
+});
+
+// Consultas de bitácora, propuestas y snapshots (API y herramientas MCP).
+export const ListAuditLogsQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  includeReverted: z.boolean().default(true),
+});
+
+export const ListPendingWritesQuerySchema = z.object({
+  status: PendingWriteStatusSchema.optional(),
+});
+
+export const SnapshotsQuerySchema = z
+  .object({
+    from: DateOnlySchema.optional(),
+    to: DateOnlySchema.optional(),
+    limit: z.coerce.number().int().min(1).max(366).default(90),
+  })
+  .refine((q) => q.from === undefined || q.to === undefined || q.from <= q.to, {
+    message: "La fecha inicial no puede ser posterior a la final",
+    path: ["from"],
+  });
+
+export type ListAuditLogsQuery = z.infer<typeof ListAuditLogsQuerySchema>;
+export type ListPendingWritesQuery = z.infer<typeof ListPendingWritesQuerySchema>;
+export type SnapshotsQuery = z.infer<typeof SnapshotsQuerySchema>;
+
 // ---------- Módulos ----------
 
 export const ModuleIdSchema = z.enum(["cuentas", "inicio", "analisis", "renta", "integraciones", "perfil", "asistente"]);
@@ -274,3 +444,17 @@ export type OverviewQuery = z.infer<typeof OverviewQuerySchema>;
 export type ArchiveAccountInput = z.infer<typeof ArchiveAccountInputSchema>;
 export type TransactionsQuery = z.infer<typeof TransactionsQuerySchema>;
 export type NativeCurrency = z.infer<typeof NativeCurrencySchema>;
+export type McpScope = z.infer<typeof McpScopeSchema>;
+export type CreateMcpTokenInput = z.infer<typeof CreateMcpTokenInputSchema>;
+export type McpTokenDto = z.infer<typeof McpTokenDtoSchema>;
+export type UpdateTransactionInput = z.infer<typeof UpdateTransactionInputSchema>;
+export type ListTransactionsFilter = z.infer<typeof ListTransactionsFilterSchema>;
+export type UpsertAccountMcpInput = z.infer<typeof UpsertAccountMcpInputSchema>;
+export type UpsertCdtMcpInput = z.infer<typeof UpsertCdtMcpInputSchema>;
+export type UpdateManualBalanceInput = z.infer<typeof UpdateManualBalanceInputSchema>;
+export type UpdateCardDebtInput = z.infer<typeof UpdateCardDebtInputSchema>;
+export type RevertAuditEntryInput = z.infer<typeof RevertAuditEntryInputSchema>;
+export type AuditActorType = z.infer<typeof AuditActorTypeSchema>;
+export type AuditLogDto = z.infer<typeof AuditLogDtoSchema>;
+export type PendingWriteStatus = z.infer<typeof PendingWriteStatusSchema>;
+export type PendingWriteDto = z.infer<typeof PendingWriteDtoSchema>;

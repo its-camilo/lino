@@ -1,7 +1,13 @@
 import { eq } from "drizzle-orm";
-import type { NativeCurrency, Theme, UpdateUserSettingsInput, UserSettings } from "@lino/contracts";
+import {
+  type NativeCurrency,
+  NativeCurrencySchema,
+  type Theme,
+  type UpdateUserSettingsInput,
+  type UserSettings,
+} from "@lino/contracts";
 import { type DbTransaction, userSettings } from "@lino/db";
-import { idempotentWrite } from "./audit";
+import { type AuditActor, idempotentWrite } from "./audit";
 
 type SettingsRow = typeof userSettings.$inferSelect;
 
@@ -41,10 +47,36 @@ export async function getSettings(tx: DbTransaction, userId: string, seed: Setti
   return toSettingsDto(await ensureRow(tx, userId, seed));
 }
 
-export function updateSettings(tx: DbTransaction, userId: string, seed: SettingsSeed, input: UpdateUserSettingsInput) {
+// Moneda nativa para las herramientas MCP, que no reciben datos de sesión. Sin fila, COP.
+export async function getNativeCurrency(tx: DbTransaction, userId: string): Promise<NativeCurrency> {
+  const [row] = await tx
+    .select({ nativeCurrency: userSettings.nativeCurrency })
+    .from(userSettings)
+    .where(eq(userSettings.userId, userId))
+    .limit(1);
+  return NativeCurrencySchema.parse(row?.nativeCurrency ?? "COP");
+}
+
+// Si las escrituras del asistente y del MCP piden confirmación. Sin fila, vale el valor por defecto: sí.
+export async function readAiConfirmWrites(tx: DbTransaction, userId: string): Promise<boolean> {
+  const [row] = await tx
+    .select({ aiConfirmWrites: userSettings.aiConfirmWrites })
+    .from(userSettings)
+    .where(eq(userSettings.userId, userId))
+    .limit(1);
+  return row?.aiConfirmWrites ?? true;
+}
+
+export function updateSettings(
+  tx: DbTransaction,
+  userId: string,
+  seed: SettingsSeed,
+  input: UpdateUserSettingsInput,
+  actor?: AuditActor,
+) {
   return idempotentWrite(
     tx,
-    { userId, toolName: "settings.update", entityType: "user_settings", idempotencyKey: input.idempotencyKey },
+    { ...actor, userId, toolName: "settings.update", entityType: "user_settings", idempotencyKey: input.idempotencyKey },
     async () => {
       const current = await ensureRow(tx, userId, seed);
 
