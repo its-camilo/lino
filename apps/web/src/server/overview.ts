@@ -1,4 +1,4 @@
-import { and, asc, gte, lt, lte } from "drizzle-orm";
+import { and, asc, eq, gte, lt, lte } from "drizzle-orm";
 import type { NativeCurrency, OverviewQuery } from "@lino/contracts";
 import {
   bogotaDate,
@@ -43,7 +43,13 @@ export async function buildOverview(
       buyingPower: dailySnapshots.buyingPower,
     })
     .from(dailySnapshots)
-    .where(and(gte(dailySnapshots.date, range.start), lte(dailySnapshots.date, range.end)))
+    .where(
+      and(
+        eq(dailySnapshots.userId, userId),
+        gte(dailySnapshots.date, range.start),
+        lte(dailySnapshots.date, range.end),
+      ),
+    )
     .orderBy(asc(dailySnapshots.date));
 
   const series: OverviewPoint[] = stored
@@ -68,7 +74,11 @@ export async function buildOverview(
     .select({ date: dailySnapshots.date, netWorth: dailySnapshots.netWorth })
     .from(dailySnapshots)
     .where(
-      and(gte(dailySnapshots.date, shiftDate(today, -FORECAST_LOOKBACK_DAYS)), lt(dailySnapshots.date, today)),
+      and(
+        eq(dailySnapshots.userId, userId),
+        gte(dailySnapshots.date, shiftDate(today, -FORECAST_LOOKBACK_DAYS)),
+        lt(dailySnapshots.date, today),
+      ),
     );
 
   return {

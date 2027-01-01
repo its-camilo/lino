@@ -410,6 +410,121 @@ export type ListAuditLogsQuery = z.infer<typeof ListAuditLogsQuerySchema>;
 export type ListPendingWritesQuery = z.infer<typeof ListPendingWritesQuerySchema>;
 export type SnapshotsQuery = z.infer<typeof SnapshotsQuerySchema>;
 
+// ---------- Análisis de variación (M4) ----------
+
+// Mismo periodo que Inicio: 1S, 1M, MTD, 1A, YTD o custom con from y to.
+export const AnalysisQuerySchema = OverviewQuerySchema;
+
+export const AnalysisStatusSchema = z.enum(["ready", "sin_cuentas", "historial_insuficiente"]);
+
+// Reparto de la fila de un nodo entre sus activos y su efectivo. Los efectos son null para el efectivo.
+export const AttributionAssetSchema = z.object({
+  label: z.string(),
+  amount: DecimalSchema,
+  quantityEffect: DecimalSchema.nullable(),
+  priceEffect: DecimalSchema.nullable(),
+});
+export type AttributionAsset = z.infer<typeof AttributionAssetSchema>;
+
+// Fila de un nodo del árbol. `amount` es su aporte propio (R + N); `subtreeAmount` incluye a sus hijos y solo informa.
+export interface AttributionNodeDto {
+  id: string;
+  name: string;
+  performance: string;
+  transfers: string;
+  amount: string;
+  subtreeAmount: string;
+  points: string | null;
+  assets: AttributionAsset[] | null;
+  assetsNote: string | null;
+  children: AttributionNodeDto[];
+}
+
+export const AttributionNodeSchema: z.ZodType<AttributionNodeDto> = z.object({
+  id: z.string(),
+  name: z.string(),
+  performance: DecimalSchema,
+  transfers: DecimalSchema,
+  amount: DecimalSchema,
+  subtreeAmount: DecimalSchema,
+  points: DecimalSchema.nullable(),
+  assets: z.array(AttributionAssetSchema).nullable(),
+  assetsNote: z.string().nullable(),
+  children: z.lazy(() => z.array(AttributionNodeSchema)),
+});
+
+// Componente de la cascada y del texto: un nodo, el efecto cambiario, los flujos externos, o "otros".
+export const AttributionComponentSchema = z.object({
+  label: z.string(),
+  amount: DecimalSchema,
+  points: DecimalSchema.nullable(),
+});
+export type AttributionComponent = z.infer<typeof AttributionComponentSchema>;
+
+export const PerformanceMetricsSchema = z.object({
+  days: z.number().int().nonnegative(),
+  absoluteChange: DecimalSchema,
+  twrPct: DecimalSchema,
+  maxDrawdownPct: DecimalSchema,
+  currentDrawdownPct: DecimalSchema,
+  cagrPct: DecimalSchema.nullable(),
+  projection: z.object({
+    basis: z.enum(["cagr", "twr_periodo"]),
+    ratePct: DecimalSchema,
+    projectedNetWorth: DecimalSchema,
+  }),
+  skippedDays: z.number().int().nonnegative(),
+});
+export type PerformanceMetricsDto = z.infer<typeof PerformanceMetricsSchema>;
+
+export const AnalysisForecastSchema = z.object({
+  trend: z.enum(["positiva", "estable", "negativa"]),
+  monthlyChangePct: DecimalSchema.nullable(),
+  projectedNetWorth: DecimalSchema,
+});
+
+export const AnalysisSeriesPointSchema = z.object({
+  date: DateOnlySchema,
+  grossBalance: DecimalSchema,
+  netWorth: DecimalSchema,
+  buyingPower: DecimalSchema,
+});
+
+export const AnalysisResponseSchema = z.object({
+  period: z.object({
+    key: PeriodKeySchema,
+    start: DateOnlySchema,
+    end: DateOnlySchema,
+    // Foto de la que parte la variación y foto o día en que termina. Null si no hay historial suficiente.
+    baseDate: DateOnlySchema.nullable(),
+    endDate: DateOnlySchema.nullable(),
+    // true si el final es hoy: los saldos y flujos de hoy se leen en vivo.
+    live: z.boolean(),
+  }),
+  nativeCurrency: CurrencyCodeSchema,
+  status: AnalysisStatusSchema,
+  message: z.string().nullable(),
+  startValue: DecimalSchema.nullable(),
+  endValue: DecimalSchema.nullable(),
+  change: DecimalSchema.nullable(),
+  changePct: DecimalSchema.nullable(),
+  text: z.string().nullable(),
+  components: z.array(AttributionComponentSchema),
+  attribution: z
+    .object({
+      nodes: z.array(AttributionNodeSchema),
+      externalFlow: DecimalSchema,
+      fxEffect: DecimalSchema,
+      residual: DecimalSchema,
+    })
+    .nullable(),
+  metrics: PerformanceMetricsSchema.nullable(),
+  forecast: AnalysisForecastSchema.nullable(),
+  series: z.array(AnalysisSeriesPointSchema),
+});
+export type AnalysisResponse = z.infer<typeof AnalysisResponseSchema>;
+export type AnalysisQuery = z.infer<typeof AnalysisQuerySchema>;
+
 // ---------- Módulos ----------
 
 export const ModuleIdSchema = z.enum(["cuentas", "inicio", "analisis", "renta", "integraciones", "perfil", "asistente"]);
