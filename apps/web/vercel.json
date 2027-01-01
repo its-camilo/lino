@@ -8,7 +8,6 @@
     "src/app/api/integrations/\\[provider\\]/route.ts": { "regions": ["gru1"] },
     "src/app/api/integrations/\\[provider\\]/test/route.ts": { "regions": ["gru1"] },
     "src/app/api/integrations/\\[provider\\]/sync/route.ts": { "regions": ["gru1"] },
-    "src/app/api/integrations/binance-region-check/route.ts": { "regions": ["gru1"] },
     "src/app/api/cron/snapshots/route.ts": { "regions": ["gru1"] },
     "src/app/api/mcp/route.ts": { "regions": ["gru1"] },
     "src/app/api/pending-writes/\\[id\\]/approve/route.ts": { "regions": ["gru1"] },
