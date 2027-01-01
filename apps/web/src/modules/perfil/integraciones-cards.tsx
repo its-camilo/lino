@@ -157,6 +157,8 @@ function ProviderCard({ status, onChanged }: { status: IntegrationStatusDto; onC
   const [notice, setNotice] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // El error de guardar va junto al botón Guardar, no con los de las demás acciones.
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [preview, setPreview] = useState<IntegrationPreviewDto | null>(null);
 
   const canSave = provider === "binance" ? apiKey.trim() !== "" && apiSecret.trim() !== "" : token.trim() !== "" && queryId.trim() !== "";
@@ -166,7 +168,7 @@ function ProviderCard({ status, onChanged }: { status: IntegrationStatusDto; onC
     event.preventDefault();
     setBusy("save");
     setNotice(null);
-    setError(null);
+    setSaveError(null);
     setWarnings([]);
     try {
       if (provider === "binance") {
@@ -188,7 +190,7 @@ function ProviderCard({ status, onChanged }: { status: IntegrationStatusDto; onC
       setNotice(`${copy.title} verificado y guardado. Sincroniza cuando quieras.`);
       onChanged();
     } catch (err) {
-      setError(errorText(err));
+      setSaveError(errorText(err));
     } finally {
       setBusy(null);
     }
@@ -343,6 +345,11 @@ function ProviderCard({ status, onChanged }: { status: IntegrationStatusDto; onC
           <button type="submit" className="btn btn-primary" disabled={disabled || !canSave}>
             {busy === "save" ? "Verificando…" : "Guardar"}
           </button>
+          {saveError && (
+            <p className="error-text" role="alert" style={{ marginTop: 8 }}>
+              {saveError}
+            </p>
+          )}
         </div>
       </form>
 
