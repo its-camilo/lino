@@ -25,7 +25,7 @@ const getSnapshots: McpReadTool<typeof SnapshotsQuerySchema> = {
   scope: "lino:read",
   description: "Snapshots diarios guardados, del más reciente al más antiguo. Filtros opcionales from y to (YYYY-MM-DD).",
   inputSchema: SnapshotsQuerySchema,
-  execute: ({ tx }, input) => listDailySnapshots(tx, input),
+  execute: ({ tx, userId }, input) => listDailySnapshots(tx, userId, input),
 };
 
 const getFxRates: McpReadTool<z.ZodObject<{ asOf: z.ZodOptional<typeof DateOnlySchema> }>> = {

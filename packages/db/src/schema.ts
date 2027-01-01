@@ -245,6 +245,8 @@ export const dailySnapshots = pgTable(
     availableCredit: money("available_credit").notNull(),
     buyingPower: money("buying_power").notNull(),
     netExternalFlow: money("net_external_flow").default("0").notNull(),
+    // True si ese día se tomó la foto de holdings (aunque estuviera vacía). Los días anteriores a la foto no la tienen.
+    holdingsSnapshotted: boolean("holdings_snapshotted").default(false).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [uniqueIndex("daily_snapshots_user_date_uq").on(t.userId, t.date)],
@@ -269,6 +271,31 @@ export const dailyAccountSnapshots = pgTable(
     internalFlowLocal: money("internal_flow_local").default("0").notNull(),
   },
   (t) => [uniqueIndex("daily_account_snapshots_user_account_date_uq").on(t.userId, t.accountId, t.date)],
+);
+
+// Foto diaria de holdings por cuenta (M4). Valor en la moneda de la cuenta; null si no hubo tasa.
+export const dailyHoldingSnapshots = pgTable(
+  "daily_holding_snapshots",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    date: date("date", { mode: "string" }).notNull(),
+    assetSymbol: text("asset_symbol").notNull(),
+    quantity: numeric("quantity", { precision: 30, scale: 10 }).notNull(),
+    valueLocal: money("value_local"),
+    currency: text("currency").notNull(),
+    source: text("source").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("daily_holding_snapshots_user_account_date_asset_uq").on(t.userId, t.accountId, t.date, t.assetSymbol),
+    index("daily_holding_snapshots_user_date_idx").on(t.userId, t.date),
+  ],
 );
 
 // ---------- Auditoría ----------

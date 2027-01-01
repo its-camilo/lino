@@ -1,8 +1,24 @@
-import { and, desc, eq, gte, lte, lt } from "drizzle-orm";
-import { CurrencyCodeSchema, type DailySnapshot, type SnapshotsQuery } from "@lino/contracts";
-import { add, convertAmount, dec, type Dec, MONEY_SCALE, resolveFxRate, sub, toFixed } from "@lino/core";
+import { and, desc, eq, gte, isNull, lte, lt } from "drizzle-orm";
+import { type CurrencyCode, CurrencyCodeSchema, type DailySnapshot, type SnapshotsQuery } from "@lino/contracts";
 import {
+  add,
+  convertAmount,
+  dec,
+  type Dec,
+  FxRateNotFoundError,
+  type FxRateLookup,
+  MONEY_SCALE,
+  mul,
+  resolveFxRate,
+  round,
+  sub,
+  toFixed,
+} from "@lino/core";
+import {
+  accountHoldings,
+  accounts,
   dailyAccountSnapshots,
+  dailyHoldingSnapshots,
   dailySnapshots,
   type Db,
   type DbTransaction,
@@ -17,23 +33,144 @@ import { loadFxRates } from "./fx";
 
 const MS_PER_DAY = 86_400_000;
 
-interface AccountFlow {
+export interface AccountFlow {
   external: Dec;
   internal: Dec;
 }
 
+export interface DayFlows {
+  // Flujo externo neto del día en moneda nativa (ingresos menos gastos).
+  netExternal: Dec;
+  // Flujos por cuenta en moneda de la cuenta.
+  byAccount: Map<string, AccountFlow>;
+}
+
 // Movimientos del día civil de Bogotá (medianoche local = 05:00 UTC).
-async function loadDayTransactions(tx: DbTransaction, today: string) {
-  const start = Date.parse(`${today}T00:00:00-05:00`);
+// El filtro por user_id es explícito: RLS no aísla si la conexión tiene BYPASSRLS.
+async function loadDayTransactions(tx: DbTransaction, userId: string, day: string) {
+  const start = Date.parse(`${day}T00:00:00-05:00`);
   return tx
     .select()
     .from(transactions)
-    .where(and(gte(transactions.occurredAt, new Date(start)), lt(transactions.occurredAt, new Date(start + MS_PER_DAY))));
+    .where(
+      and(
+        eq(transactions.userId, userId),
+        gte(transactions.occurredAt, new Date(start)),
+        lt(transactions.occurredAt, new Date(start + MS_PER_DAY)),
+      ),
+    );
 }
 
-// Guarda el total del día y una fila por cuenta. Es idempotente: volver a correrlo reemplaza el día.
+// Reglas de flujo del día, compartidas por el snapshot nocturno y el análisis de hoy.
 // Flujo externo: ingresos y gastos que cruzan la frontera de Lino. Los rendimientos no cuentan.
-// Flujo interno: transferencias entre cuentas propias.
+// Flujo interno: transferencias entre cuentas propias (cada lado suma a su cuenta).
+export async function loadDayFlows(
+  tx: DbTransaction,
+  userId: string,
+  day: string,
+  rates: readonly FxRateLookup[],
+  nativeCurrency: CurrencyCode,
+): Promise<DayFlows> {
+  let netExternal: Dec = dec("0");
+  const byAccount = new Map<string, AccountFlow>();
+  const flowOf = (id: string): AccountFlow => {
+    const existing = byAccount.get(id);
+    if (existing) return existing;
+    const created: AccountFlow = { external: dec("0"), internal: dec("0") };
+    byAccount.set(id, created);
+    return created;
+  };
+
+  for (const txn of await loadDayTransactions(tx, userId, day)) {
+    const amount = dec(txn.amount);
+    const nativeAmount = dec(convertAmount(txn.amount, CurrencyCodeSchema.parse(txn.currency), nativeCurrency, rates));
+
+    if (txn.type === "income" && txn.toAccountId) {
+      netExternal = add(netExternal, nativeAmount);
+      const flow = flowOf(txn.toAccountId);
+      flow.external = add(flow.external, amount);
+    } else if ((txn.type === "expense" || txn.type === "fee") && txn.fromAccountId) {
+      netExternal = sub(netExternal, nativeAmount);
+      const flow = flowOf(txn.fromAccountId);
+      flow.external = sub(flow.external, amount);
+    } else if (txn.type === "transfer") {
+      if (txn.fromAccountId) {
+        const flow = flowOf(txn.fromAccountId);
+        flow.internal = sub(flow.internal, amount);
+      }
+      if (txn.toAccountId) {
+        const flow = flowOf(txn.toAccountId);
+        flow.internal = add(flow.internal, amount);
+      }
+    }
+  }
+
+  return { netExternal, byAccount };
+}
+
+// Valor de un holding en la moneda de la cuenta. Usa valueUsd y, si no hay, valueNative.
+// Null si no hay tasa: la foto queda sin valor para ese activo.
+export function holdingValueLocal(
+  valueUsd: string | null,
+  valueNative: string | null,
+  nativeCurrency: CurrencyCode,
+  accountCurrency: CurrencyCode,
+  rates: readonly FxRateLookup[],
+): string | null {
+  const source: { amount: string; from: CurrencyCode } | null =
+    valueUsd !== null
+      ? { amount: valueUsd, from: "USD" }
+      : valueNative !== null
+        ? { amount: valueNative, from: nativeCurrency }
+        : null;
+  if (source === null) return null;
+
+  try {
+    const rate = resolveFxRate(source.from, accountCurrency, rates);
+    return toFixed(round(mul(dec(source.amount), dec(rate)), MONEY_SCALE), MONEY_SCALE);
+  } catch (error) {
+    if (error instanceof FxRateNotFoundError) return null;
+    throw error;
+  }
+}
+
+export interface HoldingValue {
+  accountId: string;
+  assetSymbol: string;
+  quantity: string;
+  // Valor en la moneda de la cuenta. Null si no se pudo convertir.
+  valueLocal: string | null;
+  currency: CurrencyCode;
+  source: string;
+}
+
+// Holdings de las cuentas activas, con su valor en la moneda de cada cuenta.
+export async function listCurrentHoldings(
+  tx: DbTransaction,
+  userId: string,
+  rates: readonly FxRateLookup[],
+  nativeCurrency: CurrencyCode,
+): Promise<HoldingValue[]> {
+  const rows = await tx
+    .select({ holding: accountHoldings, currency: accounts.currency })
+    .from(accountHoldings)
+    .innerJoin(accounts, eq(accountHoldings.accountId, accounts.id))
+    .where(and(eq(accountHoldings.userId, userId), isNull(accounts.archivedAt)));
+
+  return rows.map(({ holding, currency }) => {
+    const accountCurrency = CurrencyCodeSchema.parse(currency);
+    return {
+      accountId: holding.accountId,
+      assetSymbol: holding.assetSymbol,
+      quantity: holding.quantity,
+      valueLocal: holdingValueLocal(holding.valueUsd, holding.valueNative, nativeCurrency, accountCurrency, rates),
+      currency: accountCurrency,
+      source: holding.source,
+    };
+  });
+}
+
+// Guarda el total del día, una fila por cuenta y la foto de holdings. Es idempotente: volver a correrlo reemplaza el día.
 export async function snapshotUser(db: Db, userId: string, today: string): Promise<void> {
   await withUserContext(db, userId, async (tx) => {
     const [settings] = await tx
@@ -55,41 +192,7 @@ export async function snapshotUser(db: Db, userId: string, today: string): Promi
     };
     walk(response.roots);
 
-    let netExternal: Dec = dec("0");
-    const flows = new Map<string, AccountFlow>();
-    const flowOf = (id: string): AccountFlow => {
-      const existing = flows.get(id);
-      if (existing) return existing;
-      const created: AccountFlow = { external: dec("0"), internal: dec("0") };
-      flows.set(id, created);
-      return created;
-    };
-
-    for (const txn of await loadDayTransactions(tx, today)) {
-      const amount = dec(txn.amount);
-      const nativeAmount = dec(
-        convertAmount(txn.amount, CurrencyCodeSchema.parse(txn.currency), nativeCurrency, rates),
-      );
-
-      if (txn.type === "income" && txn.toAccountId) {
-        netExternal = add(netExternal, nativeAmount);
-        const flow = flowOf(txn.toAccountId);
-        flow.external = add(flow.external, amount);
-      } else if ((txn.type === "expense" || txn.type === "fee") && txn.fromAccountId) {
-        netExternal = sub(netExternal, nativeAmount);
-        const flow = flowOf(txn.fromAccountId);
-        flow.external = sub(flow.external, amount);
-      } else if (txn.type === "transfer") {
-        if (txn.fromAccountId) {
-          const flow = flowOf(txn.fromAccountId);
-          flow.internal = sub(flow.internal, amount);
-        }
-        if (txn.toAccountId) {
-          const flow = flowOf(txn.toAccountId);
-          flow.internal = add(flow.internal, amount);
-        }
-      }
-    }
+    const dayFlows = await loadDayFlows(tx, userId, today, rates, nativeCurrency);
 
     const { summary } = response;
     const totals = {
@@ -101,7 +204,9 @@ export async function snapshotUser(db: Db, userId: string, today: string): Promi
       netWorth: summary.netWorth,
       availableCredit: summary.availableCredit,
       buyingPower: summary.buyingPower,
-      netExternalFlow: toFixed(netExternal, MONEY_SCALE),
+      netExternalFlow: toFixed(dayFlows.netExternal, MONEY_SCALE),
+      // Esta foto se toma aunque no haya holdings: así un inicio vacío se distingue de un día sin foto.
+      holdingsSnapshotted: true,
     };
     await tx
       .insert(dailySnapshots)
@@ -112,7 +217,7 @@ export async function snapshotUser(db: Db, userId: string, today: string): Promi
       const subtree = subtreeById.get(account.id);
       if (subtree === undefined) throw new Error(`Falta el subárbol de la cuenta ${account.id}`);
 
-      const flow = flows.get(account.id) ?? { external: dec("0"), internal: dec("0") };
+      const flow = dayFlows.byAccount.get(account.id) ?? { external: dec("0"), internal: dec("0") };
       const ownLocal = account.isLiability
         ? toFixed(sub(dec("0"), dec(account.currentDebt ?? "0")), MONEY_SCALE)
         : account.ownBalance;
@@ -136,6 +241,26 @@ export async function snapshotUser(db: Db, userId: string, today: string): Promi
           set: row,
         });
     }
+
+    // Foto de holdings del día: se borra la del día y se escribe la actual. Sin holdings, no queda fila.
+    await tx
+      .delete(dailyHoldingSnapshots)
+      .where(and(eq(dailyHoldingSnapshots.userId, userId), eq(dailyHoldingSnapshots.date, today)));
+    const holdings = await listCurrentHoldings(tx, userId, rates, nativeCurrency);
+    if (holdings.length > 0) {
+      await tx.insert(dailyHoldingSnapshots).values(
+        holdings.map((holding) => ({
+          userId,
+          accountId: holding.accountId,
+          date: today,
+          assetSymbol: holding.assetSymbol,
+          quantity: holding.quantity,
+          valueLocal: holding.valueLocal,
+          currency: holding.currency,
+          source: holding.source,
+        })),
+      );
+    }
   });
 }
 
@@ -145,7 +270,11 @@ export async function listUserIds(db: Db): Promise<string[]> {
 }
 
 // Snapshots guardados del usuario, del más reciente al más antiguo. Sin filtro de fechas, los últimos `limit` días.
-export async function listDailySnapshots(tx: DbTransaction, query: SnapshotsQuery): Promise<DailySnapshot[]> {
+export async function listDailySnapshots(
+  tx: DbTransaction,
+  userId: string,
+  query: SnapshotsQuery,
+): Promise<DailySnapshot[]> {
   const rows = await tx
     .select({
       date: dailySnapshots.date,
@@ -159,6 +288,7 @@ export async function listDailySnapshots(tx: DbTransaction, query: SnapshotsQuer
     .from(dailySnapshots)
     .where(
       and(
+        eq(dailySnapshots.userId, userId),
         query.from ? gte(dailySnapshots.date, query.from) : undefined,
         query.to ? lte(dailySnapshots.date, query.to) : undefined,
       ),

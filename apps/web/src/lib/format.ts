@@ -37,6 +37,13 @@ export function formatPercent(value: string | null, options: { signed?: boolean 
   return options.signed && dec(value).n !== 0n ? `+${body}` : body;
 }
 
+// Puntos porcentuales con una decimal: "1.1" -> "1,1 pp". Con signed, los positivos llevan "+".
+export function formatPoints(value: string, options: { signed?: boolean } = {}): string {
+  const body = `${formatNumber(value, 1)} pp`;
+  if (value.startsWith("-")) return body;
+  return options.signed && dec(value).n !== 0n ? `+${body}` : body;
+}
+
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
 // "2026-12-30" -> "30 dic 2026". Las fechas civiles no dependen de la zona horaria del navegador.
