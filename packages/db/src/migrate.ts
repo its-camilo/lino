@@ -67,7 +67,8 @@ export async function runMigrations(pool: Pool, dir: string = MIGRATIONS_DIR): P
 
 // Ejecución directa: `pnpm --filter @lino/db db:migrate`.
 async function main(): Promise<void> {
-  const pool = createPool();
+  // Las migraciones usan el rol dueño si existe DATABASE_URL_MIGRATIONS. Si no, usan DATABASE_URL.
+  const pool = createPool(process.env.DATABASE_URL_MIGRATIONS ?? process.env.DATABASE_URL);
   try {
     const { applied } = await runMigrations(pool);
     if (applied.length === 0) {
