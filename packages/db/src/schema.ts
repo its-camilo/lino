@@ -553,3 +553,41 @@ export const assetPrices = pgTable(
   },
   (t) => [primaryKey({ columns: [t.assetSymbol, t.quoteCurrency] })],
 );
+
+// ---------- Asistente con Gemini (M5) ----------
+
+// Conversaciones del asistente. El título por defecto lo cambia el primer mensaje.
+export const assistantThreads = pgTable(
+  "assistant_threads",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("assistant_threads_user_updated_idx").on(t.userId, t.updatedAt.desc())],
+);
+
+export const assistantMessages = pgTable(
+  "assistant_messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    threadId: uuid("thread_id")
+      .notNull()
+      .references(() => assistantThreads.id, { onDelete: "cascade" }),
+    role: text("role").notNull(),
+    content: text("content").notNull(),
+    toolCallsJson: jsonb("tool_calls_json"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("assistant_messages_thread_created_idx").on(t.threadId, t.createdAt),
+    check("assistant_messages_role_check", sql`${t.role} IN ('user', 'assistant')`),
+  ],
+);
