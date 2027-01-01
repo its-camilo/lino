@@ -32,6 +32,7 @@ import { getNativeCurrency } from "../settings";
 import { type BinanceCredentials, readBinance, verifyBinance } from "./binance";
 import { type IbkrCredentials, readIbkr, verifyIbkr } from "./ibkr";
 import type { IntegrationDeleteResultDto, IntegrationPreviewDto } from "@/lib/dto";
+import { toIntegrationPreview } from "./preview";
 import { ProviderError, type ProviderDeps, type ProviderSnapshot, type SyncHoldingInput } from "./types";
 
 // Servicio de integraciones de solo lectura. Cada escritura sigue la bitácora de Lino.
@@ -293,29 +294,14 @@ export async function previewIntegration(
   if (!row) throw new ApiError(422, `Primero guarda las credenciales de ${PROVIDER_NAMES[provider]}`);
 
   const snapshot = await readProvider(readStored(row, userId), deps);
-  // La raíz IBKR no tiene saldo propio: solo se muestra si tiene holdings (como Binance).
-  const previewed = snapshot.root.holdings.length > 0 ? [snapshot.root, ...snapshot.accounts] : snapshot.accounts;
-  return {
-    provider,
-    warnings: snapshot.warnings,
-    accounts: previewed.map((account) => ({
-      name: account.name,
-      currency: account.currency,
-      ownBalance: account.ownBalance,
-      holdings: account.holdings.map((holding) => ({
-        assetSymbol: holding.assetSymbol,
-        quantity: holding.quantity,
-        currency: holding.currency,
-        valueLocal: holding.valueLocal,
-      })),
-    })),
-  };
+  return toIntegrationPreview(snapshot);
 }
 
 // ---------- Sincronizar ----------
 
 // Lee al proveedor y reemplaza los datos de Lino de ese proveedor. Idempotente por clave:
 // repetir la misma clave devuelve el resultado guardado sin volver a llamar a la API.
+// `onSnapshot` recibe la lectura solo cuando esta llamada escribió (no en un replay), después de confirmar la escritura.
 export async function syncIntegration(
   db: Db,
   userId: string,
@@ -323,6 +309,7 @@ export async function syncIntegration(
   idempotencyKey: string,
   actor: AuditActor,
   deps: ProviderDeps = {},
+  onSnapshot?: (snapshot: ProviderSnapshot) => void,
 ): Promise<WriteResult<SyncResultDto>> {
   const ctx: WriteContext = { ...actor, userId, toolName: syncTool(provider), entityType: "integration", idempotencyKey };
 
@@ -340,13 +327,15 @@ export async function syncIntegration(
     throw error;
   }
 
-  return withUserContext(db, userId, (tx) =>
+  const written = await withUserContext(db, userId, (tx) =>
     idempotentWrite(tx, ctx, async () => ({
       result: await applySnapshot(tx, userId, provider, snapshot, new Date()),
       entityId: row.id,
       before: null,
     })),
   );
+  if (!written.replayed) onSnapshot?.(snapshot);
+  return written;
 }
 
 // Un candado por usuario y proveedor: sincronizar y borrar no pueden correr a la vez.

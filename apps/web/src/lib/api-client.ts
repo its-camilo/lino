@@ -16,7 +16,6 @@ import type {
   RentaDraftResponse,
   SaveBinanceInput,
   SaveIbkrInput,
-  SyncResultDto,
   TaxPendingItem,
   TaxPendingsResponse,
 } from "@lino/contracts";
@@ -25,6 +24,7 @@ import type {
   CreatedMcpTokenDto,
   IntegrationDeleteResultDto,
   IntegrationPreviewDto,
+  IntegrationSyncResultDto,
   RevertAuditResponse,
 } from "./dto";
 
@@ -157,8 +157,8 @@ export function testIntegration(provider: IntegrationProvider): Promise<Integrat
   return apiRequest<IntegrationPreviewDto>(`/api/integrations/${encodeURIComponent(provider)}/test`, { method: "POST" });
 }
 
-export function syncIntegration(provider: IntegrationProvider): Promise<SyncResultDto> {
-  return apiRequest<SyncResultDto>(`/api/integrations/${encodeURIComponent(provider)}/sync`, { method: "POST" });
+export function syncIntegration(provider: IntegrationProvider): Promise<IntegrationSyncResultDto> {
+  return apiRequest<IntegrationSyncResultDto>(`/api/integrations/${encodeURIComponent(provider)}/sync`, { method: "POST" });
 }
 
 // Portafolios sincronizados que se pueden renombrar (IBKR).

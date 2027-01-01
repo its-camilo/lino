@@ -217,9 +217,14 @@ function ProviderCard({ status, onChanged }: { status: IntegrationStatusDto; onC
     setBusy("sync");
     setNotice(null);
     setError(null);
+    // Se borra lo anterior: si la sincronización falla, no queda a la vista una lista vieja.
+    setPreview(null);
+    setWarnings([]);
     try {
       const result = await syncIntegration(provider);
-      setWarnings(result.warnings);
+      // Con preview, los avisos van dentro de "Saldos leídos". Sin preview (reintento), se muestran aquí.
+      setPreview(result.preview);
+      setWarnings(result.preview ? [] : result.warnings);
       setNotice(`Sincronizado: ${result.accounts} cuentas y ${result.holdings} holdings.`);
       onChanged();
     } catch (err) {
