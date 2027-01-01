@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import type { PendingWriteDto } from "@lino/contracts";
+import type { PendingWriteDto, TaxPendingItem } from "@lino/contracts";
 import { approvePendingWrite, errorText, rejectPendingWrite } from "@/lib/api-client";
 import { formatDateTime } from "@/lib/format";
 import { ACTOR_TYPE_LABELS, toolLabel } from "@/lib/labels";
+import { PendingItemCard } from "@/modules/renta/pending-item-card";
 
 const RECENT_LIMIT = 5;
 
@@ -13,22 +14,58 @@ interface PendientesSectionProps {
   writes: PendingWriteDto[] | null;
   error: string | null;
   onChanged: () => void;
+  // Pendientes de Renta abiertos. Null si el módulo Renta está apagado o la lista aún carga.
+  taxItems?: TaxPendingItem[] | null;
+  taxError?: string | null;
+  onTaxChanged?: () => void;
 }
 
-export function PendientesSection({ writes, error, onChanged }: PendientesSectionProps) {
+export function PendientesSection({
+  writes,
+  error,
+  onChanged,
+  taxItems = null,
+  taxError = null,
+  onTaxChanged,
+}: PendientesSectionProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  const taxSection =
+    taxItems !== null || taxError !== null ? (
+      <section className="card" aria-label="Pendientes de Renta">
+        <p className="card-title">Declaración de renta</p>
+        {taxError ? (
+          <p className="error-text" role="alert">
+            {taxError}
+          </p>
+        ) : null}
+        {taxItems && taxItems.length === 0 ? (
+          <p className="empty">No tienes pendientes de renta. Aparecen cuando falta un dato para el borrador.</p>
+        ) : null}
+        {taxItems && taxItems.length > 0 ? (
+          <ul className="list-rows">
+            {taxItems.map((item) => (
+              <PendingItemCard key={item.id} item={item} onChanged={() => onTaxChanged?.()} />
+            ))}
+          </ul>
+        ) : null}
+      </section>
+    ) : null;
+
   if (writes === null) {
     return (
-      <section className="card">
-        {error ? (
-          <p className="error-text" role="alert">{error}</p>
-        ) : (
-          <p className="muted">Cargando propuestas…</p>
-        )}
-      </section>
+      <>
+        {taxSection}
+        <section className="card">
+          {error ? (
+            <p className="error-text" role="alert">{error}</p>
+          ) : (
+            <p className="muted">Cargando propuestas…</p>
+          )}
+        </section>
+      </>
     );
   }
 
@@ -58,6 +95,7 @@ export function PendientesSection({ writes, error, onChanged }: PendientesSectio
 
   return (
     <>
+      {taxSection}
       {error && (
         <p className="error-text" role="alert">
           {error}

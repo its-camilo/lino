@@ -525,6 +525,248 @@ export const AnalysisResponseSchema = z.object({
 export type AnalysisResponse = z.infer<typeof AnalysisResponseSchema>;
 export type AnalysisQuery = z.infer<typeof AnalysisQuerySchema>;
 
+// ---------- Renta (M6) ----------
+
+// Texto fijo que acompaña todo borrador. Lino no presenta ante la DIAN ni da asesoría definitiva.
+export const RENTA_DISCLAIMER =
+  "Borrador de apoyo para revisar con un contador. Lino no presenta declaraciones ante la DIAN ni es asesoría tributaria definitiva.";
+
+// Categorías fiscales de un movimiento. Alimentan el borrador 210 y la exógena propia.
+export const TaxCategorySchema = z.enum([
+  "trabajo",
+  "capital",
+  "no_laboral",
+  "ganancia_ocasional",
+  "deduccion_exenta",
+  "retencion_fuente",
+  "ingreso_no_constitutivo",
+  "no_gravado",
+]);
+export type TaxCategory = z.infer<typeof TaxCategorySchema>;
+
+// Años gravables con fila en tax_years (UVT y topes). Ver README, sección Renta, para las fuentes.
+export const TAX_YEARS = [2025, 2026, 2027] as const;
+export const TaxYearSchema = z.coerce
+  .number()
+  .int()
+  .refine((year) => (TAX_YEARS as readonly number[]).includes(year), "Año gravable no disponible");
+
+export const TaxPendingStatusSchema = z.enum(["open", "resolved", "dismissed"]);
+export type TaxPendingStatus = z.infer<typeof TaxPendingStatusSchema>;
+
+export const TaxPendingKindSchema = z.enum([
+  "income_counterparty",
+  "missing_description",
+  "missing_tax_category",
+  "transfer_one_side",
+  "fx_rate_31dic",
+  "cdt_withholding",
+  "patrimonial_gap",
+]);
+export type TaxPendingKind = z.infer<typeof TaxPendingKindSchema>;
+
+export const TaxCriterionSchema = z.object({
+  key: z.enum(["patrimonio", "ingresos", "consumos_tarjeta", "compras", "consignaciones"]),
+  label: z.string(),
+  operator: z.enum([">", ">="]),
+  thresholdUvt: z.number().int(),
+  thresholdCop: DecimalSchema,
+  valueCop: DecimalSchema,
+  valueUvt: DecimalSchema,
+  exceeded: z.boolean(),
+});
+export type TaxCriterion = z.infer<typeof TaxCriterionSchema>;
+
+export const TaxObligationSchema = z.object({
+  obligated: z.boolean(),
+  criteria: z.array(TaxCriterionSchema),
+});
+export type TaxObligation = z.infer<typeof TaxObligationSchema>;
+
+// Una línea del borrador. `code` es un identificador interno, no el número de casilla oficial del Formulario 210.
+export const Form210LineSchema = z.object({
+  code: z.string(),
+  name: z.string(),
+  amountCop: DecimalSchema,
+  amountUvt: DecimalSchema.nullable(),
+  formula: z.string(),
+  article: z.string(),
+  sourceIds: z.array(z.string()),
+});
+export type Form210Line = z.infer<typeof Form210LineSchema>;
+
+export const PatrimonialComparisonSchema = z.object({
+  previousNetCop: DecimalSchema,
+  currentNetCop: DecimalSchema,
+  deltaCop: DecimalSchema,
+  rentasCop: DecimalSchema,
+  unexplainedCop: DecimalSchema,
+  alert: z.boolean(),
+});
+export type PatrimonialComparison = z.infer<typeof PatrimonialComparisonSchema>;
+
+export const Form210DraftSchema = z.object({
+  year: z.number().int(),
+  uvtCop: DecimalSchema,
+  // false si falta una TRM, una foto de saldos o la conversión de algún movimiento.
+  complete: z.boolean(),
+  lines: z.array(Form210LineSchema),
+  balance: z.object({
+    amountCop: DecimalSchema,
+    status: z.enum(["a_pagar", "a_favor", "sin_saldo"]),
+  }),
+  patrimonialComparison: PatrimonialComparisonSchema.nullable(),
+  assumptions: z.array(z.string()),
+  disclaimer: z.string(),
+});
+export type Form210Draft = z.infer<typeof Form210DraftSchema>;
+
+export const ExogenaConceptSchema = z.enum([
+  "ingreso",
+  "rendimiento",
+  "retencion",
+  "consignacion",
+  "consumo_tarjeta",
+  "pago_tarjeta",
+  "compra",
+]);
+export type ExogenaConcept = z.infer<typeof ExogenaConceptSchema>;
+
+export const ExogenaRowSchema = z.object({
+  concept: ExogenaConceptSchema,
+  counterparty: z.string(),
+  taxCategory: TaxCategorySchema.nullable(),
+  accountId: z.string().nullable(),
+  accountName: z.string().nullable(),
+  count: z.number().int(),
+  amountCop: DecimalSchema,
+});
+export type ExogenaRow = z.infer<typeof ExogenaRowSchema>;
+
+// Saldo de cada nodo al 31-dic (o saldo actual si el año sigue abierto), para cruzar con la exógena.
+export const TaxWealthLineSchema = z.object({
+  accountId: z.string(),
+  name: z.string(),
+  kind: AccountKindSchema,
+  isLiability: z.boolean(),
+  balanceLocal: DecimalSchema,
+  currency: CurrencyCodeSchema,
+  valueCop: DecimalSchema.nullable(),
+  snapshotDate: DateOnlySchema.nullable(),
+});
+export type TaxWealthLine = z.infer<typeof TaxWealthLineSchema>;
+
+export const ExogenaSchema = z.object({
+  rows: z.array(ExogenaRowSchema),
+  wealth: z.array(TaxWealthLineSchema),
+});
+export type Exogena = z.infer<typeof ExogenaSchema>;
+
+// Movimiento tal como lo ve Renta: con su categoría fiscal y cuentas por nombre.
+export const TaxMovementSchema = z.object({
+  id: IdSchema,
+  date: DateOnlySchema,
+  type: TransactionTypeSchema,
+  amount: DecimalSchema,
+  currency: CurrencyCodeSchema,
+  amountCop: DecimalSchema.nullable(),
+  description: z.string().nullable(),
+  counterparty: z.string().nullable(),
+  taxCategory: TaxCategorySchema.nullable(),
+  fromAccountId: IdSchema.nullable(),
+  fromAccountName: z.string().nullable(),
+  toAccountId: IdSchema.nullable(),
+  toAccountName: z.string().nullable(),
+});
+export type TaxMovement = z.infer<typeof TaxMovementSchema>;
+
+export const TaxPendingItemSchema = z.object({
+  id: IdSchema,
+  taxYear: z.number().int().nullable(),
+  kind: TaxPendingKindSchema,
+  entityType: z.string(),
+  entityId: z.string(),
+  ruleKey: z.string(),
+  question: z.string(),
+  answer: z.string().nullable(),
+  status: TaxPendingStatusSchema,
+  createdAt: DateTimeSchema,
+  resolvedAt: DateTimeSchema.nullable(),
+});
+export type TaxPendingItem = z.infer<typeof TaxPendingItemSchema>;
+
+export const TaxPendingsResponseSchema = z.object({
+  openCount: z.number().int().nonnegative(),
+  items: z.array(TaxPendingItemSchema),
+});
+export type TaxPendingsResponse = z.infer<typeof TaxPendingsResponseSchema>;
+
+export const TaxPendingsQuerySchema = z.object({
+  year: TaxYearSchema.optional(),
+  status: z.enum(["open", "resolved", "dismissed", "all"]).default("open"),
+});
+
+export const RentaDraftResponseSchema = z.object({
+  year: z.number().int(),
+  resolutionRef: z.string(),
+  uvtCop: DecimalSchema,
+  nativeCurrency: z.literal("COP"),
+  // true si el 31-dic aún no llega: saldos actuales y borrador provisional.
+  inProgress: z.boolean(),
+  disclaimer: z.string(),
+  obligation: TaxObligationSchema,
+  draft: Form210DraftSchema,
+  exogena: ExogenaSchema,
+  movements: z.array(TaxMovementSchema),
+  pendings: TaxPendingsResponseSchema,
+});
+export type RentaDraftResponse = z.infer<typeof RentaDraftResponseSchema>;
+
+// Campos que puede cambiar una respuesta sobre un movimiento. Los que no llegan no cambian.
+export const TaxTransactionPatchSchema = z.strictObject({
+  counterparty: z.string().trim().min(1).max(160).nullish(),
+  description: z.string().trim().min(1).max(280).nullish(),
+  taxCategory: TaxCategorySchema.nullish(),
+});
+export type TaxTransactionPatch = z.infer<typeof TaxTransactionPatchSchema>;
+
+export const AnswerTaxPendingFields = {
+  action: z.enum(["resolve", "dismiss"]),
+  answer: z.string().trim().min(1).max(1000).optional(),
+  transaction: TaxTransactionPatchSchema.optional(),
+  idempotencyKey: IdempotencyKeySchema,
+};
+
+// Solo una resolución puede cambiar el movimiento asociado. Descartar no escribe en él.
+export function refineAnswerTaxPending(input: { action?: string; transaction?: unknown }, ctx: z.RefinementCtx): void {
+  if (input.transaction !== undefined && input.action !== "resolve") {
+    ctx.addIssue({ code: "custom", message: "Solo una resolución puede cambiar el movimiento", path: ["transaction"] });
+  }
+}
+
+export const AnswerTaxPendingInputSchema = z
+  .strictObject(AnswerTaxPendingFields)
+  .superRefine(refineAnswerTaxPending);
+export type AnswerTaxPendingInput = z.infer<typeof AnswerTaxPendingInputSchema>;
+
+// Clasificar un movimiento: categoría obligatoria; contraparte y descripción opcionales.
+export const ClassifyTransactionFields = {
+  taxCategory: TaxCategorySchema,
+  counterparty: z.string().trim().min(1).max(160).nullish(),
+  description: z.string().trim().min(1).max(280).nullish(),
+  idempotencyKey: IdempotencyKeySchema,
+};
+
+export const ClassifyTransactionInputSchema = z.strictObject(ClassifyTransactionFields);
+export type ClassifyTransactionInput = z.infer<typeof ClassifyTransactionInputSchema>;
+
+export const RentaYearQuerySchema = z.object({ year: TaxYearSchema.optional() });
+
+export const RentaExportQuerySchema = z.object({
+  year: TaxYearSchema,
+  format: z.literal("csv"),
+});
+
 // ---------- Módulos ----------
 
 export const ModuleIdSchema = z.enum(["cuentas", "inicio", "analisis", "renta", "integraciones", "perfil", "asistente"]);
@@ -684,6 +926,8 @@ export const CreateAssistantThreadInputSchema = z.strictObject({
 
 export const SendAssistantMessageInputSchema = z.strictObject({
   content: z.string().trim().min(1, "Escribe un mensaje").max(4000, "El mensaje es demasiado largo"),
+  // "renta" agrega las instrucciones legales de la declaración y solo funciona con MODULE_RENTA activo.
+  mode: z.enum(["general", "renta"]).default("general"),
 });
 
 export const AssistantThreadDtoSchema = z.object({

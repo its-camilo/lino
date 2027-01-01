@@ -12,6 +12,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -589,5 +590,50 @@ export const assistantMessages = pgTable(
   (t) => [
     index("assistant_messages_thread_created_idx").on(t.threadId, t.createdAt),
     check("assistant_messages_role_check", sql`${t.role} IN ('user', 'assistant')`),
+  ],
+);
+
+// ---------- Renta (M6) ----------
+
+// Parámetros por año gravable. Tabla global, sin RLS: lino_app solo lee (ver 0009_renta.sql).
+export const taxYears = pgTable("tax_years", {
+  year: integer("year").primaryKey(),
+  uvtCop: numeric("uvt_cop", { precision: 20, scale: 4 }).notNull(),
+  wealthThresholdUvt: integer("wealth_threshold_uvt").default(4500).notNull(),
+  incomeThresholdUvt: integer("income_threshold_uvt").default(1400).notNull(),
+  cardThresholdUvt: integer("card_threshold_uvt").default(1400).notNull(),
+  purchasesThresholdUvt: integer("purchases_threshold_uvt").default(1400).notNull(),
+  depositsThresholdUvt: integer("deposits_threshold_uvt").default(1400).notNull(),
+  exemptDeductionsCapUvt: integer("exempt_deductions_cap_uvt").default(1340).notNull(),
+  exemptDeductionsCapPct: numeric("exempt_deductions_cap_pct", { precision: 6, scale: 4 }).default("0.4000").notNull(),
+  occasionalGainRate: numeric("occasional_gain_rate", { precision: 6, scale: 4 }).default("0.1500").notNull(),
+  resolutionRef: text("resolution_ref").notNull(),
+});
+
+// Pendientes de cualquier módulo. Por usuario, con RLS.
+export const pendingItems = pgTable(
+  "pending_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    module: text("module").notNull(),
+    taxYear: integer("tax_year"),
+    kind: text("kind").notNull(),
+    entityType: text("entity_type").notNull(),
+    entityId: text("entity_id").notNull(),
+    ruleKey: text("rule_key").notNull(),
+    question: text("question").notNull(),
+    answer: text("answer"),
+    status: text("status").default("open").notNull(),
+    resolutionAuditId: uuid("resolution_audit_id").references(() => auditLogs.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  },
+  (t) => [
+    unique("pending_items_user_rule_uq").on(t.userId, t.ruleKey),
+    index("pending_items_user_status_year_idx").on(t.userId, t.status, t.taxYear),
+    check("pending_items_status_check", sql`${t.status} IN ('open', 'resolved', 'dismissed')`),
   ],
 );

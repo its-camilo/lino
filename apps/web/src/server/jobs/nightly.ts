@@ -1,6 +1,7 @@
 import { type ModuleEnv, isModuleEnabled } from "@lino/core";
-import type { Db } from "@lino/db";
+import { type Db, withUserContext } from "@lino/db";
 import { syncForNightly } from "../integrations/service";
+import { refreshTaxPendings } from "../renta";
 import { listUserIds, snapshotUser } from "../snapshots";
 import type { IntegrationProvider } from "@lino/contracts";
 
@@ -10,6 +11,7 @@ export interface NightlyDeps {
   listUsers?: (db: Db) => Promise<string[]>;
   syncUser?: (db: Db, userId: string, provider: IntegrationProvider, today: string) => Promise<unknown>;
   snapshot?: (db: Db, userId: string, today: string) => Promise<void>;
+  syncRenta?: (db: Db, userId: string, today: string) => Promise<void>;
 }
 
 export interface NightlyResult {
@@ -27,6 +29,7 @@ export async function runNightlyJob(db: Db, env: ModuleEnv, today: string, deps:
   const listUsers = deps.listUsers ?? listUserIds;
   const syncUser = deps.syncUser ?? syncForNightly;
   const snapshot = deps.snapshot ?? snapshotUser;
+  const syncRenta = deps.syncRenta ?? refreshRentaPendings;
 
   const userIds = await listUsers(db);
 
@@ -55,5 +58,21 @@ export async function runNightlyJob(db: Db, env: ModuleEnv, today: string, deps:
     }
   }
 
+  // Pendientes de Renta del año en curso, con MODULE_RENTA activo. Un fallo no cuenta como fallo del snapshot.
+  if (isModuleEnabled("renta", env)) {
+    for (const userId of userIds) {
+      try {
+        await syncRenta(db, userId, today);
+      } catch (error) {
+        console.error("Pendientes de Renta fallidos para un usuario:", error instanceof Error ? error.message : "error");
+      }
+    }
+  }
+
   return { ok: failed === 0, date: today, users: userIds.length, failed, integrationFailures };
+}
+
+// Sincroniza los pendientes de Renta del año de `today`, leyendo el estado actual de cada usuario.
+async function refreshRentaPendings(db: Db, userId: string, today: string): Promise<void> {
+  await withUserContext(db, userId, (tx) => refreshTaxPendings(tx, userId, Number(today.slice(0, 4)), new Date().toISOString()));
 }

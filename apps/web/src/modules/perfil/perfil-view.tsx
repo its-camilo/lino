@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import type { PendingWriteDto } from "@lino/contracts";
-import { errorText, listPendingWrites } from "@/lib/api-client";
+import type { PendingWriteDto, TaxPendingItem } from "@lino/contracts";
+import { errorText, listPendingWrites, listTaxPendings } from "@/lib/api-client";
 import { Avatar } from "@/shell/app-shell";
 import { useSettings } from "@/shell/settings-context";
 import { AjustesSection } from "./ajustes-section";
@@ -19,13 +20,23 @@ const TABS: { id: TabId; label: string }[] = [
   { id: "bitacora", label: "Bitácora" },
 ];
 
-export function PerfilView({ integrationsEnabled }: { integrationsEnabled: boolean }) {
+export function PerfilView({
+  integrationsEnabled,
+  rentaEnabled,
+}: {
+  integrationsEnabled: boolean;
+  rentaEnabled: boolean;
+}) {
   const { settings, user } = useSettings();
   const [tab, setTab] = useState<TabId>("ajustes");
   // Las propuestas se cargan aquí para que el contador de Pendientes aparezca sin abrir la pestaña.
   const [writes, setWrites] = useState<PendingWriteDto[] | null>(null);
   const [writesError, setWritesError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
+  // Pendientes de Renta abiertos, en todos los años. Solo se piden si el módulo está activo.
+  const [taxItems, setTaxItems] = useState<TaxPendingItem[] | null>(null);
+  const [taxError, setTaxError] = useState<string | null>(null);
+  const [taxVersion, setTaxVersion] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -44,9 +55,29 @@ export function PerfilView({ integrationsEnabled }: { integrationsEnabled: boole
     };
   }, [version]);
 
-  const refreshWrites = useCallback(() => setVersion((v) => v + 1), []);
+  useEffect(() => {
+    if (!rentaEnabled) return;
+    let cancelled = false;
+    listTaxPendings()
+      .then((data) => {
+        if (!cancelled) {
+          setTaxItems(data.items);
+          setTaxError(null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setTaxError(errorText(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [rentaEnabled, taxVersion]);
 
-  const openCount = writes?.filter((write) => write.status === "pending").length ?? 0;
+  const refreshWrites = useCallback(() => setVersion((v) => v + 1), []);
+  const refreshTax = useCallback(() => setTaxVersion((v) => v + 1), []);
+
+  const openWrites = writes?.filter((write) => write.status === "pending").length ?? 0;
+  const openCount = openWrites + (taxItems?.length ?? 0);
   const avatarSrc = settings.avatarUrl ?? user.image;
 
   return (
@@ -64,6 +95,15 @@ export function PerfilView({ integrationsEnabled }: { integrationsEnabled: boole
           </p>
         </div>
       </section>
+
+      {rentaEnabled ? (
+        <Link href="/renta" className="card renta-entry" aria-label="Declaración de renta">
+          <span className="card-title" style={{ margin: 0 }}>
+            Declaración de renta
+          </span>
+          <span className="muted">Borrador 210, exógena propia y pendientes del año.</span>
+        </Link>
+      ) : null}
 
       <div className="tabs" role="tablist" aria-label="Secciones de Perfil">
         {TABS.map((item) => (
@@ -90,7 +130,14 @@ export function PerfilView({ integrationsEnabled }: { integrationsEnabled: boole
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="tab-panel">
         {tab === "ajustes" && <AjustesSection />}
         {tab === "pendientes" && (
-          <PendientesSection writes={writes} error={writesError} onChanged={refreshWrites} />
+          <PendientesSection
+            writes={writes}
+            error={writesError}
+            onChanged={refreshWrites}
+            taxItems={rentaEnabled ? taxItems : null}
+            taxError={rentaEnabled ? taxError : null}
+            onTaxChanged={refreshTax}
+          />
         )}
         {tab === "integraciones" && <IntegracionesSection integrationsEnabled={integrationsEnabled} />}
         {tab === "bitacora" && <BitacoraSection />}

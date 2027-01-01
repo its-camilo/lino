@@ -1,4 +1,12 @@
-import type { AccountKind, AssistantToolStatus, TransactionType } from "@lino/contracts";
+import type {
+  AccountKind,
+  AssistantToolStatus,
+  ExogenaConcept,
+  TaxCategory,
+  TaxCriterion,
+  TaxPendingKind,
+  TransactionType,
+} from "@lino/contracts";
 
 export const KIND_LABELS: Record<AccountKind, string> = {
   cash: "Efectivo",
@@ -41,12 +49,16 @@ const TOOL_LABELS: Record<string, string> = {
   "transactions.update": "Editar movimiento",
   "settings.update": "Cambiar ajustes",
   "audit.revert": "Reversión",
+  "renta.pending.answer": "Respuesta a pendiente de Renta",
+  "renta.sync_pendings": "Pendientes de Renta actualizados",
   upsert_account: "Crear o editar cuenta",
   upsert_cdt: "Crear o editar CDT",
   update_manual_balance: "Actualizar saldo",
   update_card_debt: "Actualizar deuda de tarjeta",
   create_transaction: "Registrar movimiento",
   update_transaction: "Editar movimiento",
+  answer_tax_pending: "Responder pendiente de Renta",
+  classify_transaction: "Clasificar movimiento para Renta",
 };
 
 export function toolLabel(name: string | null): string {
@@ -73,6 +85,7 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   transaction: "Movimiento",
   user_settings: "Ajustes",
   audit_log: "Reversión",
+  pending_item: "Pendiente de Renta",
 };
 
 export const ACTOR_TYPE_LABELS: Record<string, string> = {
@@ -102,6 +115,10 @@ const ASSISTANT_TOOL_LABELS: Record<string, string> = {
   list_audit_logs: "Bitácora",
   list_pending_writes: "Pendientes",
   revert_audit_entry: "Revertir cambio",
+  get_tax_draft: "Borrador de Renta",
+  list_tax_pendings: "Pendientes de Renta",
+  answer_tax_pending: "Responder pendiente de Renta",
+  classify_transaction: "Clasificar movimiento",
 };
 
 export function assistantToolLabel(name: string): string {
@@ -114,4 +131,45 @@ export const ASSISTANT_STATUS_LABELS: Record<AssistantToolStatus, string> = {
   pending_confirmation: "Pendiente de tu aprobación",
   rejected: "Rechazado",
   error: "No se pudo",
+};
+
+// ---------- Renta (M6) ----------
+
+export const TAX_CATEGORY_LABELS: Record<TaxCategory, string> = {
+  trabajo: "Trabajo",
+  capital: "Capital",
+  no_laboral: "No laboral",
+  ganancia_ocasional: "Ganancia ocasional",
+  deduccion_exenta: "Deducción o renta exenta",
+  retencion_fuente: "Retención en la fuente",
+  ingreso_no_constitutivo: "Ingreso no constitutivo",
+  no_gravado: "No gravado",
+};
+
+export const EXOGENA_CONCEPT_LABELS: Record<ExogenaConcept, string> = {
+  ingreso: "Ingreso",
+  rendimiento: "Rendimiento",
+  retencion: "Retención",
+  consignacion: "Consignación",
+  consumo_tarjeta: "Consumo con tarjeta",
+  pago_tarjeta: "Pago de tarjeta",
+  compra: "Compra o gasto",
+};
+
+export const TAX_PENDING_KIND_LABELS: Record<TaxPendingKind, string> = {
+  income_counterparty: "Ingreso sin contraparte",
+  missing_description: "Movimiento sin descripción",
+  missing_tax_category: "Sin categoría fiscal",
+  transfer_one_side: "Transferencia con un solo lado",
+  fx_rate_31dic: "TRM del 31 de diciembre",
+  cdt_withholding: "Retención de CDT o cajita",
+  patrimonial_gap: "Diferencia patrimonial",
+};
+
+export const TAX_CRITERION_LABELS: Record<TaxCriterion["key"], string> = {
+  patrimonio: "Patrimonio bruto",
+  ingresos: "Ingresos brutos",
+  consumos_tarjeta: "Consumos con tarjeta",
+  compras: "Compras y consumos totales",
+  consignaciones: "Consignaciones e inversiones",
 };

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import type { AssistantMessageDto, AssistantThreadDto, AssistantToolEvent } from "@lino/contracts";
 import {
@@ -14,7 +15,15 @@ import { ASSISTANT_STATUS_LABELS, assistantToolLabel } from "@/lib/labels";
 import { sendAssistantMessage } from "./stream-client";
 
 const SUGGESTIONS = ["¿Cómo varió mi saldo este mes?", "Resumen de mis cuentas", "Registrar un gasto"];
+const RENTA_SUGGESTIONS = [
+  "¿Estoy obligado a declarar este año?",
+  "¿Qué pendientes de renta me faltan?",
+  "Explícame la comparación patrimonial",
+];
 const DISCLAIMER = "Informativo, no es asesoría financiera. Lino nunca mueve dinero.";
+const RENTA_DISCLAIMER_NOTE =
+  "Modo Renta: borrador de apoyo para revisar con un contador. Lino no presenta declaraciones ante la DIAN.";
+type ChatMode = "general" | "renta";
 
 interface ChatMessage {
   key: string;
@@ -35,12 +44,17 @@ function fromServer(message: AssistantMessageDto): ChatMessage {
   };
 }
 
-export function AsistenteView() {
+export function AsistenteView({ rentaEnabled }: { rentaEnabled: boolean }) {
+  // Los parámetros de entrada se leen al montar: ?modo=renta y ?pregunta= precargan la pregunta sin enviarla.
+  const params = useSearchParams();
+  const [mode, setMode] = useState<ChatMode>(() =>
+    rentaEnabled && params.get("modo") === "renta" ? "renta" : "general",
+  );
   const [threads, setThreads] = useState<AssistantThreadDto[] | null>(null);
   const [threadsError, setThreadsError] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(() => params.get("pregunta")?.slice(0, 4000) ?? "");
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
@@ -139,24 +153,29 @@ export function AsistenteView() {
         { key: assistantKey, role: "assistant", content: "", toolCalls: [], status: "streaming" },
       ]);
 
-      await sendAssistantMessage(threadId, content, {
-        onDelta: (text) => {
-          started = true;
-          patchAssistant((message) => ({ ...message, content: message.content + text }));
+      await sendAssistantMessage(
+        threadId,
+        content,
+        {
+          onDelta: (text) => {
+            started = true;
+            patchAssistant((message) => ({ ...message, content: message.content + text }));
+          },
+          onTool: (event) => {
+            started = true;
+            patchAssistant((message) => ({ ...message, toolCalls: [...message.toolCalls, event] }));
+          },
+          onDone: (message) => {
+            started = true;
+            setMessages((prev) => prev.map((item) => (item.key === assistantKey ? fromServer(message) : item)));
+          },
+          onError: (message) => {
+            started = true;
+            patchAssistant((current) => ({ ...current, content: message, status: "failed" }));
+          },
         },
-        onTool: (event) => {
-          started = true;
-          patchAssistant((message) => ({ ...message, toolCalls: [...message.toolCalls, event] }));
-        },
-        onDone: (message) => {
-          started = true;
-          setMessages((prev) => prev.map((item) => (item.key === assistantKey ? fromServer(message) : item)));
-        },
-        onError: (message) => {
-          started = true;
-          patchAssistant((current) => ({ ...current, content: message, status: "failed" }));
-        },
-      });
+        mode,
+      );
 
       // Si el stream se cerró sin done ni error, la respuesta quedó a medias.
       patchAssistant((message) =>
@@ -190,6 +209,16 @@ export function AsistenteView() {
     <>
       <header className="page-header">
         <h1>Asistente</h1>
+        {rentaEnabled ? (
+          <div className="segmented" role="group" aria-label="Modo del asistente">
+            <button type="button" aria-pressed={mode === "general"} onClick={() => setMode("general")} disabled={sending}>
+              General
+            </button>
+            <button type="button" aria-pressed={mode === "renta"} onClick={() => setMode("renta")} disabled={sending}>
+              Renta
+            </button>
+          </div>
+        ) : null}
       </header>
 
       <div className="assistant">
@@ -238,9 +267,13 @@ export function AsistenteView() {
             {messages.length === 0 ? (
               <div className="assistant-empty">
                 <h2>¿En qué te ayudo?</h2>
-                <p className="muted">Pregunta por tus cuentas o tu análisis, o pide registrar un movimiento.</p>
+                <p className="muted">
+                  {mode === "renta"
+                    ? "Pregunta por tu declaración, o pide resolver un pendiente de renta."
+                    : "Pregunta por tus cuentas o tu análisis, o pide registrar un movimiento."}
+                </p>
                 <div className="assistant-suggestions">
-                  {SUGGESTIONS.map((suggestion) => (
+                  {(mode === "renta" ? RENTA_SUGGESTIONS : SUGGESTIONS).map((suggestion) => (
                     <button
                       key={suggestion}
                       type="button"
@@ -281,7 +314,7 @@ export function AsistenteView() {
               {sending ? "Enviando…" : "Enviar"}
             </button>
           </form>
-          <p className="assistant-disclaimer">{DISCLAIMER}</p>
+          <p className="assistant-disclaimer">{mode === "renta" ? RENTA_DISCLAIMER_NOTE : DISCLAIMER}</p>
         </section>
       </div>
     </>

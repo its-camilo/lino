@@ -3,7 +3,7 @@ import { ASSISTANT_DEFAULT_TITLE, SendAssistantMessageInputSchema } from "@lino/
 import { isModuleEnabled } from "@lino/core";
 import { getDb, withUserContext } from "@lino/db";
 import { assistantCaller } from "@/server/assistant/caller";
-import { GeminiError, readGeminiConfig, runAssistantTurn } from "@/server/assistant/gemini";
+import { type AssistantMode, GeminiError, readGeminiConfig, runAssistantTurn } from "@/server/assistant/gemini";
 import { encodeSseEvent } from "@/server/assistant/sse";
 import { appendMessage, findThread, listMessages, titleFromMessage, touchThread } from "@/server/assistant/threads";
 import { ApiError, errorResponse, unauthorized } from "@/server/errors";
@@ -42,6 +42,11 @@ export async function POST(request: Request, context: RouteContext) {
 
     const threadId = await routeId(context);
     const input = await parseBody(request, SendAssistantMessageInputSchema);
+    // El modo Renta exige el módulo encendido. Con el módulo apagado no existe.
+    if (input.mode === "renta" && !isModuleEnabled("renta", process.env)) {
+      return NextResponse.json({ error: "No encontrado" }, { status: 404 });
+    }
+    const mode: AssistantMode = input.mode;
     const config = readGeminiConfig();
     const db = getDb();
 
@@ -75,6 +80,7 @@ export async function POST(request: Request, context: RouteContext) {
             tools,
             history,
             userMessage: input.content,
+            mode,
             runTool: (tool, args) => runMcpTool(db, tool, caller, args),
             onDelta: (text) => send("delta", { text }),
             onTool: (event) => send("tool", event),

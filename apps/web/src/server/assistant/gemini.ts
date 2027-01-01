@@ -22,6 +22,24 @@ const GENERIC_MESSAGE = "El asistente no pudo responder en este momento. Intenta
 const NOT_CONFIGURED_MESSAGE = "El asistente no está configurado todavía";
 const FALLBACK_TEXT = "No tengo una respuesta para eso. ¿Puedes reformular la pregunta?";
 
+// Modo general: lecturas y escrituras de Lino con el mismo criterio de siempre.
+export type AssistantMode = "general" | "renta";
+
+// Modo Renta: instrucciones legales del borrador de declaración. Se suma al prompt general.
+export const RENTA_SYSTEM_PROMPT = [
+  "Modo Renta: ayudas a preparar el borrador de la declaración de renta de una persona natural con los datos de Lino.",
+  "Cita los artículos del Estatuto Tributario que uses: 241 (tabla marginal), 269 (patrimonio valorado a la TRM del 31 de diciembre), 336 (tope de rentas exentas y deducciones), 592 y 594-3 (obligación de declarar), 236 a 239 (comparación patrimonial).",
+  "Usa las herramientas de Renta (get_tax_draft, list_tax_pendings, answer_tax_pending, classify_transaction) para leer y responder pendientes. Nunca inventes cifras ni valores de UVT: toma los del borrador.",
+  "Cuando falte un dato, dilo y propón qué pendiente responder. Responder un pendiente que cambia un movimiento es una escritura: espera la confirmación del usuario.",
+  "Supuestos explícitos: si una cifra depende de un criterio, dilo antes de la cifra.",
+  "Cierra cada respuesta sobre Renta con este aviso: Borrador de apoyo para revisar con un contador. Lino no presenta declaraciones ante la DIAN ni es asesoría tributaria definitiva.",
+].join("\n");
+
+// Instrucciones de sistema de un turno según el modo.
+export function systemPromptFor(mode: AssistantMode): string {
+  return mode === "renta" ? `${ASSISTANT_SYSTEM_PROMPT}\n${RENTA_SYSTEM_PROMPT}` : ASSISTANT_SYSTEM_PROMPT;
+}
+
 export const ASSISTANT_SYSTEM_PROMPT = [
   "Eres el asistente financiero personal de Lino. Habla en español colombiano, directo y claro.",
   "Usa siempre las herramientas para leer datos reales; nunca inventes saldos ni cifras, ni alteres números de Análisis.",
@@ -282,6 +300,7 @@ export interface AssistantTurnInput {
   tools: readonly McpTool[];
   history: readonly AssistantHistoryMessage[];
   userMessage: string;
+  mode?: AssistantMode;
   // Ejecuta una herramienta con el actor del asistente. Devuelve el JSON que se le pasa al modelo.
   runTool: (tool: McpTool, args: JsonRecord) => Promise<unknown>;
   onDelta: (text: string) => void;
@@ -305,9 +324,10 @@ async function streamRound(
   declarations: GeminiFunctionDeclaration[],
   deps: GeminiDeps,
   onDelta: (text: string) => void,
+  systemPrompt: string,
 ): Promise<RoundResult> {
   const body = {
-    systemInstruction: { parts: [{ text: ASSISTANT_SYSTEM_PROMPT }] },
+    systemInstruction: { parts: [{ text: systemPrompt }] },
     contents,
     ...(declarations.length > 0 ? { tools: [{ functionDeclarations: declarations }] } : {}),
   };
@@ -375,6 +395,7 @@ function toolEventFor(tool: McpTool, payload: unknown): AssistantToolEvent {
 // Ejecuta el turno completo: texto, llamadas a herramientas y vuelta al modelo, hasta MAX_ROUNDS.
 export async function runAssistantTurn(input: AssistantTurnInput, deps: GeminiDeps = {}): Promise<AssistantTurnResult> {
   const declarations = input.tools.map(toGeminiDeclaration);
+  const systemPrompt = systemPromptFor(input.mode ?? "general");
   const contents: GeminiContent[] = [
     ...input.history.map((message) => ({
       role: message.role === "assistant" ? ("model" as const) : ("user" as const),
@@ -391,7 +412,7 @@ export async function runAssistantTurn(input: AssistantTurnInput, deps: GeminiDe
   };
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
-    const { parts, calls } = await streamRound(input.config, contents, declarations, deps, onDelta);
+    const { parts, calls } = await streamRound(input.config, contents, declarations, deps, onDelta, systemPrompt);
     if (calls.length === 0) {
       return { text: text.trim() === "" ? FALLBACK_TEXT : text, toolCalls };
     }
