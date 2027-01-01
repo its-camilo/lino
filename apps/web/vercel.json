@@ -2,17 +2,13 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "crons": [
     { "path": "/api/cron/fx", "schedule": "0 11 * * *" },
-    { "path": "/api/cron/snapshots", "schedule": "0 4 * * *" },
-    { "path": "/api/cron/binance-diag", "schedule": "20 22 * * *" },
-    { "path": "/api/cron/binance-diag-2", "schedule": "10 23 * * *" }
+    { "path": "/api/cron/snapshots", "schedule": "0 4 * * *" }
   ],
   "functions": {
     "src/app/api/integrations/\\[provider\\]/route.ts": { "regions": ["gru1"] },
     "src/app/api/integrations/\\[provider\\]/test/route.ts": { "regions": ["gru1"] },
     "src/app/api/integrations/\\[provider\\]/sync/route.ts": { "regions": ["gru1"] },
     "src/app/api/cron/snapshots/route.ts": { "regions": ["gru1"] },
-    "src/app/api/cron/binance-diag/route.ts": { "regions": ["gru1"] },
-    "src/app/api/cron/binance-diag-2/route.ts": { "regions": ["gru1"] },
     "src/app/api/mcp/route.ts": { "regions": ["gru1"] },
     "src/app/api/pending-writes/\\[id\\]/approve/route.ts": { "regions": ["gru1"] },
     "src/app/api/assistant/threads/\\[id\\]/messages/route.ts": { "regions": ["gru1"] }

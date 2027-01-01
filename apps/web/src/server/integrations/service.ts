@@ -59,9 +59,9 @@ const MS_PER_DAY = 86_400_000;
 const StoredBinance = z.object({ apiKey: z.string().min(1), apiSecret: z.string().min(1) });
 const StoredIbkr = z.object({ token: z.string().min(1), queryId: z.string().min(1) });
 
-export type StoredCredentials = { provider: "binance"; creds: BinanceCredentials } | { provider: "ibkr"; creds: IbkrCredentials };
+type StoredCredentials = { provider: "binance"; creds: BinanceCredentials } | { provider: "ibkr"; creds: IbkrCredentials };
 
-export type CredentialRow = typeof integrationCredentials.$inferSelect;
+type CredentialRow = typeof integrationCredentials.$inferSelect;
 
 // Contexto de los datos cifrados: ata el texto cifrado a un usuario y a un proveedor.
 function sealContext(userId: string, provider: IntegrationProvider): string {
@@ -74,7 +74,7 @@ function parseProvider(value: string): IntegrationProvider {
   return parsed.data;
 }
 
-export function readStored(row: CredentialRow, userId: string): StoredCredentials {
+function readStored(row: CredentialRow, userId: string): StoredCredentials {
   const provider = parseProvider(row.provider);
   const box = { ciphertext: row.encryptedPayload, iv: row.iv, authTag: row.authTag };
   if (provider === "binance") {
@@ -89,7 +89,7 @@ function readProvider(stored: StoredCredentials, deps: ProviderDeps): Promise<Pr
   return stored.provider === "binance" ? readBinance(stored.creds, deps) : readIbkr(stored.creds, deps);
 }
 
-export async function findCredentialRow(tx: DbTransaction, userId: string, provider: IntegrationProvider): Promise<CredentialRow | undefined> {
+async function findCredentialRow(tx: DbTransaction, userId: string, provider: IntegrationProvider): Promise<CredentialRow | undefined> {
   const [row] = await tx
     .select()
     .from(integrationCredentials)
