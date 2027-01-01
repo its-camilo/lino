@@ -1,4 +1,4 @@
-import type { AccountKind, TransactionType } from "@lino/contracts";
+import type { AccountKind, AssistantToolStatus, TransactionType } from "@lino/contracts";
 
 export const KIND_LABELS: Record<AccountKind, string> = {
   cash: "Efectivo",
@@ -79,4 +79,39 @@ export const ACTOR_TYPE_LABELS: Record<string, string> = {
   ui: "Web",
   gemini_assistant: "Asistente",
   mcp_client: "Cliente MCP",
+};
+
+// Herramientas que el asistente puede usar, en español. Las que no estén aquí se muestran con un texto genérico.
+const ASSISTANT_TOOL_LABELS: Record<string, string> = {
+  get_variation_attribution: "Análisis de variación",
+  get_performance_metrics: "Métricas de rendimiento",
+  list_accounts: "Cuentas",
+  list_transactions: "Movimientos",
+  upsert_account: "Crear o editar cuenta",
+  upsert_cdt: "Crear o editar CDT",
+  update_manual_balance: "Actualizar saldo",
+  update_card_debt: "Actualizar deuda de tarjeta",
+  create_transaction: "Registrar movimiento",
+  update_transaction: "Editar movimiento",
+  get_net_worth: "Patrimonio neto",
+  get_snapshots: "Historial de saldos",
+  get_fx_rates: "Tasas de cambio",
+  list_holdings: "Activos",
+  get_integration_status: "Estado de integraciones",
+  sync_integration: "Sincronizar integración",
+  list_audit_logs: "Bitácora",
+  list_pending_writes: "Pendientes",
+  revert_audit_entry: "Revertir cambio",
+};
+
+export function assistantToolLabel(name: string): string {
+  return ASSISTANT_TOOL_LABELS[name] ?? "Consulta de Lino";
+}
+
+export const ASSISTANT_STATUS_LABELS: Record<AssistantToolStatus, string> = {
+  ok: "Listo",
+  applied: "Aplicado",
+  pending_confirmation: "Pendiente de tu aprobación",
+  rejected: "Rechazado",
+  error: "No se pudo",
 };

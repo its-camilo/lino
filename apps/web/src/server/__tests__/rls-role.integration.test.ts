@@ -50,7 +50,7 @@ const NOW = "2027-03-10T15:00:00Z";
 const PERIOD = { period: "custom" as const, from: "2027-03-01", to: "2027-03-10" };
 const REDIRECT = "http://localhost:33418/callback";
 // Fecha y pareja sintéticas para la prueba de fx_rates. Se borran al terminar.
-// La suite de integraciones usa 2031-01-15 con USD/COP, así que no chocan.
+// La suite de integraciones usa 2031-01-15 con USD/COP, así que GBP/COP no choca.
 const FX_DATE = "2020-01-02";
 const FX_MARKER = "prueba-rls-role";
 
@@ -261,7 +261,7 @@ describe.skipIf(!DATABASE_URL)("rol lino_app y RLS real contra Postgres", () => 
 
       await appDb.insert(fxRates).values({
         date: FX_DATE,
-        baseCurrency: "USD",
+        baseCurrency: "GBP",
         quoteCurrency: "COP",
         rate: "4000",
         source: FX_MARKER,

@@ -1,5 +1,7 @@
 // Cliente HTTP para la API de Lino. Lanza ApiClientError con el mensaje que devuelve el servidor.
 import type {
+  AssistantThreadDetailDto,
+  AssistantThreadDto,
   AuditLogDto,
   CreateMcpTokenInput,
   IntegrationAccountDto,
@@ -170,4 +172,22 @@ export function renameIntegrationAccount(
     `/api/integrations/${encodeURIComponent(provider)}/accounts/${encodeURIComponent(accountId)}`,
     { method: "PATCH", body: { name, idempotencyKey } },
   );
+}
+
+// ---------- Asistente con Gemini ----------
+
+export function listAssistantThreads(): Promise<AssistantThreadDto[]> {
+  return apiRequest<AssistantThreadDto[]>("/api/assistant/threads");
+}
+
+export function createAssistantThread(): Promise<AssistantThreadDto> {
+  return apiRequest<AssistantThreadDto>("/api/assistant/threads", { method: "POST", body: {} });
+}
+
+export function getAssistantThread(id: string): Promise<AssistantThreadDetailDto> {
+  return apiRequest<AssistantThreadDetailDto>(`/api/assistant/threads/${encodeURIComponent(id)}`);
+}
+
+export function deleteAssistantThread(id: string): Promise<{ deleted: true }> {
+  return apiRequest<{ deleted: true }>(`/api/assistant/threads/${encodeURIComponent(id)}`, { method: "DELETE" });
 }

@@ -672,3 +672,59 @@ export type SaveIbkrInput = z.infer<typeof SaveIbkrInputSchema>;
 export type SyncIntegrationInput = z.infer<typeof SyncIntegrationInputSchema>;
 export type RenameIntegrationAccountInput = z.infer<typeof RenameIntegrationAccountInputSchema>;
 export type IntegrationAccountDto = z.infer<typeof IntegrationAccountDtoSchema>;
+
+// ---------- Asistente con Gemini (M5) ----------
+
+// Título de una conversación nueva. El primer mensaje del usuario lo reemplaza.
+export const ASSISTANT_DEFAULT_TITLE = "Nueva conversación";
+
+export const CreateAssistantThreadInputSchema = z.strictObject({
+  title: z.string().trim().min(1).max(120).optional(),
+});
+
+export const SendAssistantMessageInputSchema = z.strictObject({
+  content: z.string().trim().min(1, "Escribe un mensaje").max(4000, "El mensaje es demasiado largo"),
+});
+
+export const AssistantThreadDtoSchema = z.object({
+  id: IdSchema,
+  title: z.string(),
+  createdAt: DateTimeSchema,
+  updatedAt: DateTimeSchema,
+});
+
+// ok: lectura. applied, pending_confirmation y rejected: resultado de una escritura. error: la herramienta falló.
+export const AssistantToolStatusSchema = z.enum(["ok", "applied", "pending_confirmation", "rejected", "error"]);
+
+export const AssistantToolEventSchema = z.object({
+  name: z.string(),
+  status: AssistantToolStatusSchema,
+  summary: z.string().optional(),
+  proposalId: IdSchema.optional(),
+});
+
+export const AssistantMessageDtoSchema = z.object({
+  id: IdSchema,
+  role: z.enum(["user", "assistant"]),
+  content: z.string(),
+  toolCalls: z.array(AssistantToolEventSchema).nullable(),
+  createdAt: DateTimeSchema,
+});
+
+export const AssistantThreadDetailDtoSchema = z.object({
+  thread: AssistantThreadDtoSchema,
+  messages: z.array(AssistantMessageDtoSchema),
+});
+
+// Eventos del stream SSE de POST /api/assistant/threads/[id]/messages.
+export const AssistantDeltaEventSchema = z.object({ text: z.string() });
+export const AssistantDoneEventSchema = z.object({ message: AssistantMessageDtoSchema });
+export const AssistantErrorEventSchema = z.object({ message: z.string() });
+
+export type CreateAssistantThreadInput = z.infer<typeof CreateAssistantThreadInputSchema>;
+export type SendAssistantMessageInput = z.infer<typeof SendAssistantMessageInputSchema>;
+export type AssistantThreadDto = z.infer<typeof AssistantThreadDtoSchema>;
+export type AssistantToolStatus = z.infer<typeof AssistantToolStatusSchema>;
+export type AssistantToolEvent = z.infer<typeof AssistantToolEventSchema>;
+export type AssistantMessageDto = z.infer<typeof AssistantMessageDtoSchema>;
+export type AssistantThreadDetailDto = z.infer<typeof AssistantThreadDetailDtoSchema>;

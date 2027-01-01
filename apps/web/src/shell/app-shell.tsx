@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { ChartIcon, EyeIcon, HomeIcon, WalletIcon } from "./icons";
+import { ChartIcon, ChatIcon, EyeIcon, HomeIcon, WalletIcon } from "./icons";
 import { LinoLogo } from "./logo";
 import { useSettings } from "./settings-context";
 
@@ -14,7 +14,15 @@ interface NavItem {
   icon: ReactNode;
 }
 
-export function AppShell({ showAnalisis, children }: { showAnalisis: boolean; children: ReactNode }) {
+export function AppShell({
+  showAnalisis,
+  showAsistente,
+  children,
+}: {
+  showAnalisis: boolean;
+  showAsistente: boolean;
+  children: ReactNode;
+}) {
   const pathname = usePathname();
 
   // Solo aparecen módulos activos. Sin pantallas vacías ni enlaces deshabilitados.
@@ -44,7 +52,7 @@ export function AppShell({ showAnalisis, children }: { showAnalisis: boolean; ch
       </aside>
 
       <div className="app-main">
-        <Topbar />
+        <Topbar showAsistente={showAsistente} />
         <main className="content">{children}</main>
       </div>
 
@@ -60,7 +68,8 @@ export function AppShell({ showAnalisis, children }: { showAnalisis: boolean; ch
   );
 }
 
-function Topbar() {
+function Topbar({ showAsistente }: { showAsistente: boolean }) {
+  const pathname = usePathname();
   const { settings, user, update } = useSettings();
   const avatarUrl = settings.avatarUrl ?? user.image;
   const name = settings.displayName ?? user.name;
@@ -76,6 +85,17 @@ function Topbar() {
         <Avatar src={avatarUrl} name={name} size={36} />
       </Link>
       <div className="topbar-actions">
+        {showAsistente ? (
+          <Link
+            href="/asistente"
+            className="btn-icon"
+            aria-label="Asistente"
+            title="Asistente"
+            aria-current={pathname === "/asistente" ? "page" : undefined}
+          >
+            <ChatIcon />
+          </Link>
+        ) : null}
         <button
           type="button"
           className="btn-icon"

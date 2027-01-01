@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { type McpScope, IdempotencyKeySchema } from "@lino/contracts";
 import { type Db, type DbTransaction, withUserContext } from "@lino/db";
 import type { AuditActor, WriteResult } from "../audit";
@@ -8,10 +9,12 @@ import { isExternalWrite, type McpTool, type McpWriteTool } from "./types";
 
 export interface McpCaller {
   userId: string;
-  // null con OAuth: la escritura pendiente no apunta a un token personal.
+  // null con OAuth o con el asistente: la escritura pendiente no apunta a un token personal.
   tokenId: string | null;
   label: string;
   scopes: McpScope[];
+  // Quién llama. Por defecto, un cliente MCP. El asistente usa gemini_assistant.
+  actorType?: "mcp_client" | "gemini_assistant";
 }
 
 export const CONFIRMATION_MESSAGE =
@@ -43,6 +46,16 @@ function proposalReply({ proposal, replayed }: QueuePendingWriteOutcome) {
   };
 }
 
+// Gemini no tiene que inventar claves de idempotencia: si una escritura del asistente llega sin una,
+// el servidor pone una nueva. Las demás llamadas pasan intactas y las valida el esquema.
+export function withAssistantIdempotencyKey(args: unknown): unknown {
+  if (typeof args !== "object" || args === null || Array.isArray(args)) return args;
+  const record = args as Record<string, unknown>;
+  const key = record["idempotencyKey"];
+  if (typeof key === "string" && key.trim() !== "") return args;
+  return { ...record, idempotencyKey: `asistente-${randomUUID()}` };
+}
+
 function queueProposal(tx: DbTransaction, caller: McpCaller, tool: McpWriteTool, input: Record<string, unknown>) {
   const key = IdempotencyKeySchema.safeParse(input["idempotencyKey"]);
   if (!key.success) throw new ApiError(400, "Datos inválidos", ["idempotencyKey: clave obligatoria"]);
@@ -50,7 +63,7 @@ function queueProposal(tx: DbTransaction, caller: McpCaller, tool: McpWriteTool,
   return queuePendingWrite(tx, {
     userId: caller.userId,
     tokenId: caller.tokenId,
-    actorType: "mcp_client",
+    actorType: caller.actorType ?? "mcp_client",
     actorLabel: caller.label,
     toolName: tool.name,
     input,
@@ -62,12 +75,14 @@ function queueProposal(tx: DbTransaction, caller: McpCaller, tool: McpWriteTool,
 // Ejecuta una herramienta con el usuario del token. Las escrituras pasan por la confirmación
 // si el usuario la pidió. La respuesta es un objeto que el servidor MCP envía como texto JSON.
 export async function runMcpTool(db: Db, tool: McpTool, caller: McpCaller, args: unknown): Promise<unknown> {
-  const parsed = tool.inputSchema.safeParse(args);
+  const actorType = caller.actorType ?? "mcp_client";
+  const callArgs = actorType === "gemini_assistant" && tool.scope === "lino:write" ? withAssistantIdempotencyKey(args) : args;
+  const parsed = tool.inputSchema.safeParse(callArgs);
   if (!parsed.success) {
     throw new ApiError(400, "Datos inválidos", parsed.error.issues.map((issue) => issue.message));
   }
   const input = parsed.data;
-  const actor: AuditActor = { actorType: "mcp_client", actorLabel: caller.label };
+  const actor: AuditActor = { actorType, actorLabel: caller.label };
 
   if (tool.scope === "lino:read") {
     return withUserContext(db, caller.userId, (tx) => tool.execute({ tx, userId: caller.userId, actor }, input));

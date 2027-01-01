@@ -19,13 +19,16 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     getSettings(tx, user.id, { name: user.name, image: user.image }),
   );
   const showAnalisis = isModuleEnabled("analisis", process.env);
+  const showAsistente = isModuleEnabled("asistente", process.env);
 
   return (
     <SettingsProvider
       initialSettings={settings}
       user={{ name: user.name, email: user.email, image: user.image }}
     >
-      <AppShell showAnalisis={showAnalisis}>{children}</AppShell>
+      <AppShell showAnalisis={showAnalisis} showAsistente={showAsistente}>
+        {children}
+      </AppShell>
     </SettingsProvider>
   );
 }
