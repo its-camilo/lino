@@ -160,8 +160,16 @@ export function InicioView() {
       )}
       {forecast && (
         <p className="muted" style={{ fontSize: 13 }}>
-          Previsión: tendencia de los últimos 30 días del saldo neto, con un umbral de ±1 % mensual.
+          {forecast.yieldGrowth
+            ? "Previsión: tendencia del resto del patrimonio más el rendimiento de cajitas y CDT, con un umbral de ±1 % mensual."
+            : "Previsión: tendencia de los últimos 30 días del saldo neto, con un umbral de ±1 % mensual."}
           {forecast.monthlyChangePct !== null && ` Cambio mensual estimado: ${forecast.monthlyChangePct} %.`}
+          {forecast.yieldGrowth && (
+            <>
+              {" "}
+              Rendimiento de cajitas y CDT a 30 días: <Money value={forecast.yieldGrowth.gain} currency={cur} signed />.
+            </>
+          )}
         </p>
       )}
     </>

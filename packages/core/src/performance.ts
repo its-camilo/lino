@@ -17,6 +17,8 @@ export interface ProjectionResult {
   basis: "cagr" | "twr_periodo";
   ratePct: string;
   projectedNetWorth: string;
+  // Rendimiento de cajitas y CDT sumado a la proyección. Lo llena el análisis; aquí siempre es null.
+  yieldGain: string | null;
 }
 
 export interface PerformanceMetrics {
@@ -123,5 +125,6 @@ function projectionFrom(basis: ProjectionResult["basis"], rate: Dec, netWorth: D
     basis,
     ratePct: toPct(rate),
     projectedNetWorth: toFixed(round(mul(netWorth, add(ONE, rate)), 4), 4),
+    yieldGain: null,
   };
 }

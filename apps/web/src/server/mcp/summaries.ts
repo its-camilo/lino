@@ -46,13 +46,16 @@ export function summarizeAccountUpsert(input: {
   name?: string;
   kind?: string;
   currency?: string;
+  annualRateEa?: string | null;
 }): string {
+  const rate = input.annualRateEa === undefined ? null : input.annualRateEa === null ? "sin tasa" : `tasa ${(Number(input.annualRateEa) * 100).toFixed(2)} % E.A.`;
   if (input.id !== undefined) {
-    const changes = [input.name && `nombre «${input.name}»`, input.currency && `moneda ${input.currency}`].filter(Boolean);
+    const changes = [input.name && `nombre «${input.name}»`, input.currency && `moneda ${input.currency}`, rate].filter(Boolean);
     return `Editar cuenta ${shortId(input.id)}${changes.length ? `: ${changes.join(", ")}` : ""}`;
   }
   const kind = input.kind ? accountKindLabel(input.kind) : "cuenta";
-  return `Crear cuenta «${input.name ?? "sin nombre"}» (${kind}, ${input.currency ?? "sin moneda"})`;
+  const base = `Crear cuenta «${input.name ?? "sin nombre"}» (${kind}, ${input.currency ?? "sin moneda"})`;
+  return rate ? `${base}, ${rate}` : base;
 }
 
 export function summarizeCdtUpsert(input: {

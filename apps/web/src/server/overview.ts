@@ -2,7 +2,6 @@ import { and, asc, eq, gte, lt, lte } from "drizzle-orm";
 import type { NativeCurrency, OverviewQuery } from "@lino/contracts";
 import {
   bogotaDate,
-  computeForecast,
   computeVariation,
   type PeriodRange,
   resolvePeriodRange,
@@ -11,6 +10,7 @@ import { dailySnapshots, type DbTransaction } from "@lino/db";
 import type { OverviewPoint, OverviewResponse } from "@/lib/dto";
 import { buildAccountsResponse, listActiveAccounts } from "./accounts";
 import { latestUsdCopRate, loadFxRates } from "./fx";
+import { forecastWithYields, loadYieldContext } from "./yields";
 
 const FORECAST_LOOKBACK_DAYS = 30;
 
@@ -33,7 +33,8 @@ export async function buildOverview(
   const range = resolvePeriodRange(query.period, nowIso, custom);
 
   const rates = await loadFxRates(tx, today);
-  const live = buildAccountsResponse(await listActiveAccounts(tx, userId), rates, nativeCurrency);
+  const active = await listActiveAccounts(tx, userId);
+  const live = buildAccountsResponse(active, rates, nativeCurrency);
 
   const stored = await tx
     .select({
@@ -80,6 +81,15 @@ export async function buildOverview(
         lt(dailySnapshots.date, today),
       ),
     );
+  const yields = await loadYieldContext(
+    tx,
+    userId,
+    active,
+    rates,
+    nativeCurrency,
+    shiftDate(today, -FORECAST_LOOKBACK_DAYS),
+    shiftDate(today, -1),
+  );
 
   return {
     period: { key: query.period, start: range.start, end: range.end },
@@ -87,7 +97,7 @@ export async function buildOverview(
     current: live.summary,
     series,
     variation: computeVariation(series.map((p) => ({ date: p.date, netWorth: p.netWorth }))),
-    forecast: computeForecast([...forecastRows, { date: today, netWorth: live.summary.netWorth }]),
+    forecast: forecastWithYields(yields, forecastRows, live.summary.netWorth, today),
     trm: await latestUsdCopRate(tx, today),
   };
 }

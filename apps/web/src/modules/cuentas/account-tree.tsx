@@ -1,4 +1,5 @@
 import type { AccountTreeNodeDto } from "@/lib/dto";
+import { fractionToPercentInput } from "@/lib/format";
 import { KIND_LABELS } from "@/lib/labels";
 import { Money } from "@/shell/money";
 
@@ -28,6 +29,7 @@ export function AccountTree({
                   {" · "}
                   {KIND_LABELS[node.kind]}
                   {node.institution ? ` · ${node.institution}` : ""}
+                  {node.annualRateEa ? ` · ${fractionToPercentInput(node.annualRateEa)} % E.A.` : ""}
                 </span>
               </span>
               <span className="tree-values">

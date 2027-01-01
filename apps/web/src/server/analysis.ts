@@ -15,8 +15,8 @@ import {
   add,
   attributeNodes,
   bogotaDate,
-  computeForecast,
   computePerformance,
+  convertAmount,
   type Dec,
   dec,
   FxRateNotFoundError,
@@ -24,7 +24,9 @@ import {
   MONEY_SCALE,
   pointsOf,
   type PeriodRange,
+  type PerformanceMetrics,
   type PerformancePoint,
+  projectYieldBalance,
   resolveFxRate,
   resolvePeriodRange,
   splitNodeAssets,
@@ -40,11 +42,14 @@ import {
 } from "@lino/db";
 import { buildAccountsResponse, listActiveAccounts } from "./accounts";
 import { buildVariationText, groupComponents } from "./analysis-text";
+import { sumDecimals } from "./accrual";
 import { loadFxRates } from "./fx";
 import { listCurrentHoldings, loadDayFlows } from "./snapshots";
+import { forecastWithYields, loadYieldContext, type YieldContext } from "./yields";
 
 const MS_PER_DAY = 86_400_000;
 const FORECAST_LOOKBACK_DAYS = 30;
+const PROJECTION_DAYS = 365;
 const NO_HISTORY_MESSAGE = "Lino guarda el saldo cada noche a las 23:00; vuelve mañana para ver la variación.";
 const NO_ACCOUNTS_MESSAGE = "Agrega una cuenta para ver cómo cambia tu saldo.";
 const NO_BREAKDOWN_AT_START = "Sin foto de holdings al inicio, así que no hay desglose por activo.";
@@ -185,6 +190,46 @@ function unavailable(
 
 type BaseResponse = Pick<AnalysisResponse, "period" | "nativeCurrency" | "series" | "forecast">;
 
+// Proyección a 1 año con cajitas y CDT. El resto del patrimonio usa su propia tasa (la de su historia) y cada
+// cuenta con rendimiento crece con la suya, sin contar dos veces. El flujo del resto descuenta los flujos externos
+// e internos de las cuentas con rendimiento: una transferencia hacia una cajita sale del resto, no es un retiro.
+// Sin cuentas con rendimiento no cambia nada.
+// Las métricas de desempeño (TWR, drawdown, CAGR) siguen siendo del patrimonio total.
+function withYieldProjection(
+  metrics: PerformanceMetrics | null,
+  points: readonly PerformancePoint[],
+  yields: YieldContext,
+  today: string,
+  todayYieldFlow: Dec,
+): PerformanceMetrics | null {
+  if (!metrics || yields.accounts.length === 0) return metrics;
+
+  // Cada día sin las cuentas con rendimiento. Hoy usa los saldos y flujos en vivo.
+  const restPoints: PerformancePoint[] = points.map((point) => {
+    const day = point.date === today
+      ? { balance: yields.balanceNow, flow: todayYieldFlow }
+      : (yields.byDate.get(point.date) ?? { balance: dec("0"), flow: dec("0") });
+    return {
+      date: point.date,
+      netWorth: toFixed(sub(dec(point.netWorth), day.balance), MONEY_SCALE),
+      netExternalFlow: toFixed(sub(dec(point.netExternalFlow), day.flow), MONEY_SCALE),
+    };
+  });
+  const rest = computePerformance(restPoints);
+  if (!rest) return metrics;
+
+  const yieldEnd = sumDecimals(yields.accounts.map((account) => projectYieldBalance(account, today, PROJECTION_DAYS)));
+  return {
+    ...metrics,
+    projection: {
+      basis: rest.projection.basis,
+      ratePct: rest.projection.ratePct,
+      projectedNetWorth: toFixed(add(dec(rest.projection.projectedNetWorth), yieldEnd), MONEY_SCALE),
+      yieldGain: toFixed(sub(yieldEnd, yields.balanceNow), MONEY_SCALE),
+    },
+  };
+}
+
 // Análisis de la variación del periodo. Lee los snapshots guardados y, si el periodo termina hoy,
 // los saldos y holdings actuales. Todo el cálculo pasa por attributeNodes y computePerformance.
 // Cada consulta filtra por userId además de RLS: la conexión del servidor puede saltarse RLS.
@@ -244,7 +289,17 @@ export async function buildAnalysis(
         lt(dailySnapshots.date, today),
       ),
     );
-  const forecast = computeForecast([...forecastRows, { date: today, netWorth: liveTree.summary.netWorth }]);
+  // Previsión: el resto del patrimonio sigue su tendencia y las cuentas con rendimiento crecen con su tasa.
+  const forecastYields = await loadYieldContext(
+    tx,
+    userId,
+    active,
+    rates,
+    currency,
+    shiftDate(today, -FORECAST_LOOKBACK_DAYS),
+    shiftDate(today, -1),
+  );
+  const forecast = forecastWithYields(forecastYields, forecastRows, liveTree.summary.netWorth, today);
 
   const base: BaseResponse = {
     period: { key: query.period, start: range.start, end: range.end, baseDate: null, endDate: null, live },
@@ -332,11 +387,23 @@ export async function buildAnalysis(
   const flows = new Map<string, FlowSum>();
   for (const row of flowRows) addFlow(flows, row.accountId, dec(row.externalFlowLocal), dec(row.internalFlowLocal));
 
+  // Cuentas con rendimiento y su historia desde el inicio del periodo, solo si el periodo termina hoy.
+  const yields = live ? await loadYieldContext(tx, userId, active, rates, currency, baseDate, shiftDate(today, -1)) : null;
+
   let todayNetExternal: Dec = dec("0");
+  let todayYieldFlow: Dec = dec("0");
   if (live) {
     const dayFlows = await loadDayFlows(tx, userId, today, rates, currency);
     todayNetExternal = dayFlows.netExternal;
-    for (const [accountId, flow] of dayFlows.byAccount) addFlow(flows, accountId, flow.external, flow.internal);
+    for (const [accountId, flow] of dayFlows.byAccount) {
+      addFlow(flows, accountId, flow.external, flow.internal);
+      if (yields?.accounts.some((account) => account.id === accountId)) {
+        const accountCurrency = CurrencyCodeSchema.parse(meta.get(accountId)?.currency ?? currency);
+        const flowLocal = toFixed(add(flow.external, flow.internal), MONEY_SCALE);
+        const nativeFlow = convertAmount(flowLocal, accountCurrency, currency, rates);
+        todayYieldFlow = add(todayYieldFlow, dec(nativeFlow));
+      }
+    }
   }
 
   const ratesAtBase = await loadFxRates(tx, baseDate);
@@ -464,7 +531,8 @@ export async function buildAnalysis(
     netExternalFlow: row.netExternalFlow,
   }));
   if (live) points.push({ date: today, netWorth: endNetWorth, netExternalFlow: toFixed(todayNetExternal, MONEY_SCALE) });
-  const metrics = computePerformance(points);
+  const totalMetrics = computePerformance(points);
+  const metrics = yields ? withYieldProjection(totalMetrics, points, yields, today, todayYieldFlow) : totalMetrics;
 
   return {
     ...withDates,

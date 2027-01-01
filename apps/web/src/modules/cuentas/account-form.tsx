@@ -17,6 +17,8 @@ interface FormState {
   institution: string;
   currency: "COP" | "USD";
   balance: string;
+  // Tasa E.A. de la cajita, en porcentaje escrito por el usuario. Vacío: sin rendimiento.
+  annualRate: string;
   debt: string;
   creditLimit: string;
   cardType: string;
@@ -44,6 +46,7 @@ function initialState(editing: Account | null, nativeCurrency: string): FormStat
     institution: editing?.institution ?? "",
     currency: (editing?.currency ?? (nativeCurrency === "USD" ? "USD" : "COP")) as "COP" | "USD",
     balance: trimDecimal(editing?.ownBalance ?? "0"),
+    annualRate: editing?.annualRateEa ? fractionToPercentInput(editing.annualRateEa) : "",
     debt: trimDecimal(editing?.currentDebt ?? "0"),
     creditLimit: editing?.creditLimit ? trimDecimal(editing.creditLimit) : "",
     cardType: editing?.cardType ?? "",
@@ -82,6 +85,8 @@ function toDay(text: string): number | null {
 }
 
 // Solo envía los campos que aplican al tipo. El servidor valida el resto.
+// Al editar, saldo y tasa viajan solo si el usuario los cambió: así guardar el nombre no fija el saldo
+// ni reinicia el rendimiento de la cuenta.
 function buildBody(form: FormState, editing: Account | null): Record<string, unknown> {
   const body: Record<string, unknown> = {
     name: form.name.trim(),
@@ -104,7 +109,18 @@ function buildBody(form: FormState, editing: Account | null): Record<string, unk
   } else if (LIABILITY_KINDS.has(form.kind)) {
     body.currentDebt = normalizeDecimalInput(form.debt) ?? "0";
   } else {
-    body.ownBalance = normalizeDecimalInput(form.balance) ?? "0";
+    const balance = normalizeDecimalInput(form.balance) ?? "0";
+    if (!editing || balance !== trimDecimal(editing.ownBalance)) body.ownBalance = balance;
+  }
+
+  if (form.kind === "cajita") {
+    const rate = form.annualRate.trim();
+    if (!editing) {
+      if (rate !== "") body.annualRateEa = percentToFraction(rate);
+    } else {
+      const original = editing.annualRateEa ? fractionToPercentInput(editing.annualRateEa) : "";
+      if (rate !== original) body.annualRateEa = rate === "" ? null : percentToFraction(rate);
+    }
   }
 
   if (form.kind === "credit_card") {
@@ -222,6 +238,20 @@ export function AccountForm({
             <label className="field">
               <span>Saldo actual</span>
               <input className="input" inputMode="decimal" value={form.balance} onChange={(e) => set("balance", e.target.value)} placeholder="0" />
+            </label>
+          )}
+
+          {form.kind === "cajita" && (
+            <label className="field">
+              <span>Tasa E.A. (%) · opcional</span>
+              <input
+                className="input"
+                inputMode="decimal"
+                value={form.annualRate}
+                onChange={(e) => set("annualRate", e.target.value)}
+                placeholder="9,4"
+                title="Rinde cada noche sobre el saldo propio de la cajita. Sin tasa, no rinde."
+              />
             </label>
           )}
 

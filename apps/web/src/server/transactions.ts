@@ -173,11 +173,14 @@ export function createTransaction(
     },
     async () => {
       const ids = [input.fromAccountId, input.toAccountId].filter((id): id is string => Boolean(id));
+      // Bloqueo en orden de id (igual que el job de rendimientos) para que dos escrituras no se bloqueen en cruz.
       const rows = ids.length
         ? await tx
             .select()
             .from(accounts)
             .where(and(inArray(accounts.id, ids), isNull(accounts.archivedAt)))
+            .orderBy(accounts.id)
+            .for("update")
         : [];
       // Un movimiento a mano dejaría un saldo que la próxima sincronización pisaría.
       for (const row of rows) assertManualAccount(row);
@@ -307,7 +310,8 @@ export function updateTransaction(
       idempotencyKey: input.idempotencyKey,
     },
     async (): Promise<WriteOutcome<Transaction>> => {
-      const [row] = await tx.select().from(transactions).where(eq(transactions.id, transactionId)).limit(1);
+      // Bloquea el movimiento antes de leer sus cuentas: dos ediciones del mismo movimiento no deshacen dos veces.
+      const [row] = await tx.select().from(transactions).where(eq(transactions.id, transactionId)).limit(1).for("update");
       if (!row) throw new ApiError(404, "Movimiento no encontrado");
 
       const merged: MergedTransaction = mergeTransaction(row, input);
@@ -319,8 +323,9 @@ export function updateTransaction(
       const newIds = [merged.fromAccountId, merged.toAccountId];
       const ids = [...new Set([...oldIds, ...newIds].filter((id): id is string => Boolean(id)))];
 
+      // Cuentas bloqueadas en orden de id: leen el saldo vigente y no se pierde un cambio del job o de otra escritura.
       const affected = ids.length
-        ? await tx.select().from(accounts).where(inArray(accounts.id, ids))
+        ? await tx.select().from(accounts).where(inArray(accounts.id, ids)).orderBy(accounts.id).for("update")
         : [];
       if (affected.length !== ids.length) throw new ApiError(422, "Una cuenta del movimiento no existe");
       for (const account of affected) assertManualAccount(account);
