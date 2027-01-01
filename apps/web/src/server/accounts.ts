@@ -15,6 +15,7 @@ import {
   type AccountRecord,
   type AccountTreeNode,
   buildAccountTree,
+  cmp,
   dec,
   type FxRateLookup,
   isZero,
@@ -25,6 +26,7 @@ import {
 import { accounts, cdts, type DbTransaction } from "@lino/db";
 import type { AccountTreeNodeDto, AccountsResponse } from "@/lib/dto";
 import { type AuditActor, idempotentWrite, type WriteOutcome, type WriteResult } from "./audit";
+import { accrualTerms, todayInBogota } from "./accrual";
 import { ApiError } from "./errors";
 
 type AccountRow = typeof accounts.$inferSelect;
@@ -52,6 +54,9 @@ export interface AccountSnapshot {
     dueDay: number | null;
     isLiability: boolean;
     archivedAt: string | null;
+    // Campos de la migración 0010. Las auditorías anteriores no los traen: se leen como null (sin tasa ni fecha).
+    annualRateEa?: string | null;
+    lastAccruedOn?: string | null;
   };
   cdt: {
     principal: string;
@@ -80,6 +85,11 @@ export function assertManualAccount(row: Pick<AccountRow, "syncSource">): void {
 
 export function toMoney(value: string): string {
   return toFixed(dec(value), MONEY_SCALE);
+}
+
+// Tasas E.A. con 6 decimales, como la columna numeric(10, 6).
+export function toRate(value: string): string {
+  return toFixed(dec(value), 6);
 }
 
 function toCdtDto(row: CdtRow): CdtDetail {
@@ -112,6 +122,7 @@ function toAccountDto(row: AccountRow, cdt: CdtRow | undefined): Account {
     source: row.syncSource as Account["source"],
     externalRef: row.externalRef,
     archivedAt: row.archivedAt?.toISOString() ?? null,
+    annualRateEa: row.annualRateEa,
     cdt: cdt ? toCdtDto(cdt) : null,
   };
 }
@@ -148,6 +159,8 @@ function toSnapshot(row: AccountRow, cdt: CdtRow | undefined): AccountSnapshot {
       dueDay: row.dueDay,
       isLiability: row.isLiability,
       archivedAt: row.archivedAt?.toISOString() ?? null,
+      annualRateEa: row.annualRateEa,
+      lastAccruedOn: row.lastAccruedOn,
     },
     cdt: cdt
       ? {
@@ -216,8 +229,10 @@ async function findRow(tx: DbTransaction, id: string): Promise<AccountRow | unde
   return row;
 }
 
+// Solo para escrituras: bloquea la fila hasta el fin de la transacción, así el snapshot previo y la
+// escritura ven el mismo saldo aunque el job de rendimientos corra a la vez.
 async function findActiveRow(tx: DbTransaction, id: string): Promise<AccountRow> {
-  const row = await findRow(tx, id);
+  const [row] = await tx.select().from(accounts).where(eq(accounts.id, id)).limit(1).for("update");
   if (!row || row.archivedAt) throw new ApiError(404, "Cuenta no encontrada");
   return row;
 }
@@ -248,6 +263,8 @@ export async function restoreAccountSnapshot(
     .update(accounts)
     .set({
       ...snapshot.account,
+      annualRateEa: snapshot.account.annualRateEa ?? null,
+      lastAccruedOn: snapshot.account.lastAccruedOn ?? null,
       archivedAt: snapshot.account.archivedAt ? new Date(snapshot.account.archivedAt) : null,
       updatedAt: new Date(),
     })
@@ -285,6 +302,7 @@ async function createAccountRecord(
   }
   if (input.kind === "cdt" && !input.cdt) throw new ApiError(422, "Un CDT requiere su detalle");
   if (input.kind !== "cdt" && input.cdt) throw new ApiError(422, "Solo un CDT lleva detalle de CDT");
+  if (input.kind !== "cajita" && input.annualRateEa != null) throw new ApiError(422, "Solo una cajita lleva tasa E.A. propia");
 
   if (input.parentId) {
     const parent = await findRow(tx, input.parentId);
@@ -311,6 +329,9 @@ async function createAccountRecord(
       billingDay: input.billingDay ?? null,
       dueDay: input.dueDay ?? null,
       syncSource: "manual",
+      annualRateEa: input.annualRateEa == null ? null : toRate(input.annualRateEa),
+      // El rendimiento arranca hoy: no acumula días anteriores a la creación.
+      lastAccruedOn: todayInBogota(),
     })
     .returning();
   if (!row) throw new Error("La inserción de la cuenta no devolvió filas");
@@ -359,16 +380,25 @@ async function updateAccountRecord(tx: DbTransaction, input: UpdateAccountInput)
   if (input.cdt !== undefined && existing.kind !== "cdt") {
     throw new ApiError(422, "Solo un CDT lleva detalle de CDT");
   }
+  if (input.annualRateEa !== undefined && existing.kind !== "cajita") {
+    throw new ApiError(422, "Solo una cajita lleva tasa E.A. propia");
+  }
+
+  const today = todayInBogota();
+  const [existingCdt] = await tx.select().from(cdts).where(eq(cdts.accountId, input.id)).limit(1);
+  const wasAccruing = accrualTerms(existing, existingCdt) !== null;
+
+  // Editar no acumula rendimientos: eso lo hace solo el job diario. Los días pendientes los acumula el próximo job.
 
   const set: Partial<typeof accounts.$inferInsert> = { updatedAt: new Date() };
   if (input.name !== undefined) set.name = input.name;
   if (input.institution !== undefined) set.institution = input.institution ?? null;
-  if (input.ownBalance !== undefined) set.ownBalance = toMoney(input.ownBalance);
   if (input.currentDebt !== undefined) set.currentDebt = toMoney(input.currentDebt);
   if (input.creditLimit !== undefined) set.creditLimit = input.creditLimit === null ? null : toMoney(input.creditLimit);
   if (input.cardType !== undefined) set.cardType = input.cardType ?? null;
   if (input.billingDay !== undefined) set.billingDay = input.billingDay ?? null;
   if (input.dueDay !== undefined) set.dueDay = input.dueDay ?? null;
+  if (input.annualRateEa !== undefined) set.annualRateEa = input.annualRateEa == null ? null : toRate(input.annualRateEa);
 
   if (input.parentId !== undefined && input.parentId !== existing.parentId) {
     if (input.parentId !== null) {
@@ -382,9 +412,20 @@ async function updateAccountRecord(tx: DbTransaction, input: UpdateAccountInput)
     set.parentId = input.parentId;
   }
 
-  // El valor de un CDT es su capital hasta que se devengue el interés (M3). Si cambia el capital
-  // y no llega un saldo explícito, el saldo propio sigue al capital.
-  if (input.cdt && input.ownBalance === undefined) set.ownBalance = toMoney(input.cdt.principal);
+  // Saldo propio. Solo cambia con un saldo explícito o con un capital de CDT distinto: editar otros
+  // datos, como la tasa o el nombre, conserva los rendimientos acumulados.
+  const newPrincipal = input.cdt ? toMoney(input.cdt.principal) : undefined;
+  const principalChanged = newPrincipal !== undefined && (!existingCdt || cmp(dec(existingCdt.principal), dec(newPrincipal)) !== 0);
+  if (input.ownBalance !== undefined) set.ownBalance = toMoney(input.ownBalance);
+  else if (principalChanged) set.ownBalance = newPrincipal;
+
+  // Un saldo fijado a mano (o un capital nuevo) es el valor de hoy: no se acumula el periodo anterior otra vez.
+  // Una cuenta que empieza a acumular arranca hoy; desactivar y reactivar no acumula lo que estuvo apagado.
+  const setsBalance = input.ownBalance !== undefined || principalChanged;
+  const nextRate = input.annualRateEa !== undefined ? input.annualRateEa : existing.annualRateEa;
+  const nextCdtStatus = input.cdt?.status ?? existingCdt?.status;
+  const accruesNext = existing.kind === "cajita" ? nextRate != null : existing.kind === "cdt" && nextCdtStatus === "active";
+  if (setsBalance || (!wasAccruing && accruesNext)) set.lastAccruedOn = today;
 
   await tx.update(accounts).set(set).where(eq(accounts.id, input.id));
 
@@ -516,9 +557,10 @@ export function updateManualBalance(
       if (existing.isLiability) throw new ApiError(422, "En un pasivo se edita la deuda actual, no el saldo");
       const before = await snapshotAccount(tx, input.accountId);
 
+      // Un saldo fijado a mano es el valor de hoy: los rendimientos anteriores ya están dentro.
       await tx
         .update(accounts)
-        .set({ ownBalance: toMoney(input.ownBalance), updatedAt: new Date() })
+        .set({ ownBalance: toMoney(input.ownBalance), lastAccruedOn: todayInBogota(), updatedAt: new Date() })
         .where(eq(accounts.id, input.accountId));
 
       return { result: await loadAccountDto(tx, input.accountId), entityId: input.accountId, before };

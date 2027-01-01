@@ -89,6 +89,8 @@ const AccountInputFields = z.strictObject({
   cardType: z.string().trim().min(1).max(120).nullish(),
   billingDay: z.number().int().min(1).max(31).nullish(),
   dueDay: z.number().int().min(1).max(31).nullish(),
+  // Tasa E.A. del saldo propio de una cajita. Null la quita. Solo cajitas.
+  annualRateEa: RateSchema.nullish(),
   cdt: CdtDetailSchema.optional(),
 });
 
@@ -106,6 +108,8 @@ export const AccountSchema = z.object({
   cardType: z.string().nullable(),
   billingDay: z.number().int().nullable(),
   dueDay: z.number().int().nullable(),
+  // Tasa E.A. de la cajita. Null en los demás tipos (la de un CDT va en `cdt`).
+  annualRateEa: RateSchema.nullable(),
   source: DataSourceSchema,
   externalRef: z.string().nullable(),
   archivedAt: DateTimeSchema.nullable(),
@@ -114,12 +118,20 @@ export const AccountSchema = z.object({
 
 // Escrituras: idempotencyKey es obligatoria (spec 7.3).
 // Un nodo de tipo cdt exige su detalle; los demás tipos no lo llevan.
-function refineCdtDetail(input: { kind?: AccountKind; cdt?: CdtDetail }, ctx: z.RefinementCtx): void {
+function refineCdtDetail(input: { kind?: AccountKind; cdt?: CdtDetail; annualRateEa?: string | null }, ctx: z.RefinementCtx): void {
   if (input.kind === "cdt" && !input.cdt) {
     ctx.addIssue({ code: "custom", message: "Una cuenta tipo cdt requiere su detalle", path: ["cdt"] });
   }
   if (input.kind !== "cdt" && input.cdt) {
     ctx.addIssue({ code: "custom", message: "Solo una cuenta tipo cdt lleva detalle de CDT", path: ["cdt"] });
+  }
+  refineRateKind(input, ctx);
+}
+
+// La tasa E.A. propia solo existe en cajitas. Un CDT usa la tasa de su detalle.
+function refineRateKind(input: { kind?: AccountKind; annualRateEa?: string | null }, ctx: z.RefinementCtx): void {
+  if (input.kind !== undefined && input.kind !== "cajita" && input.annualRateEa != null) {
+    ctx.addIssue({ code: "custom", message: "Solo una cajita lleva tasa E.A. propia", path: ["annualRateEa"] });
   }
 }
 
@@ -319,6 +331,7 @@ export const UpsertAccountMcpInputSchema = AccountInputFields.omit({ cdt: true }
     if (input.kind === "cdt") {
       ctx.addIssue({ code: "custom", message: "Las cuentas tipo cdt se crean con upsert_cdt", path: ["kind"] });
     }
+    refineRateKind(input, ctx);
   });
 
 // Upsert de nodo CDT. parentId es la cuenta o cajita donde vive el CDT.
@@ -469,9 +482,12 @@ export const PerformanceMetricsSchema = z.object({
   currentDrawdownPct: DecimalSchema,
   cagrPct: DecimalSchema.nullable(),
   projection: z.object({
+    // La tasa aplica al resto del patrimonio cuando hay cajitas o CDT con rendimiento.
     basis: z.enum(["cagr", "twr_periodo"]),
     ratePct: DecimalSchema,
+    // Incluye el rendimiento proyectado de cajitas y CDT a 1 año, si las hay.
     projectedNetWorth: DecimalSchema,
+    yieldGain: DecimalSchema.nullable(),
   }),
   skippedDays: z.number().int().nonnegative(),
 });
@@ -481,6 +497,8 @@ export const AnalysisForecastSchema = z.object({
   trend: z.enum(["positiva", "estable", "negativa"]),
   monthlyChangePct: DecimalSchema.nullable(),
   projectedNetWorth: DecimalSchema,
+  // Crecimiento por rendimiento de cajitas y CDT incluido en la previsión. Null sin cuentas con rendimiento.
+  yieldGrowth: z.object({ balance: DecimalSchema, gain: DecimalSchema }).nullable(),
 });
 
 export const AnalysisSeriesPointSchema = z.object({

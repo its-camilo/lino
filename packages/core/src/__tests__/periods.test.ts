@@ -202,12 +202,18 @@ describe("computeForecast", () => {
       trend: "positiva",
       monthlyChangePct: "26.09",
       projectedNetWorth: "1600.0000",
+      yieldGrowth: null,
     });
   });
 
   it("saldo plano: estable con cambio cero", () => {
     const forecast = computeForecast(series("2026-12-01", 31, () => 5000));
-    expect(forecast).toEqual({ trend: "estable", monthlyChangePct: "0.00", projectedNetWorth: "5000.0000" });
+    expect(forecast).toEqual({
+      trend: "estable",
+      monthlyChangePct: "0.00",
+      projectedNetWorth: "5000.0000",
+      yieldGrowth: null,
+    });
   });
 
   it("caída fuerte: negativa", () => {

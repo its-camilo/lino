@@ -1,5 +1,6 @@
 import { type ModuleEnv, isModuleEnabled } from "@lino/core";
 import { type Db, withUserContext } from "@lino/db";
+import { runAccrualJob } from "../accrual";
 import { syncForNightly } from "../integrations/service";
 import { refreshTaxPendings } from "../renta";
 import { listUserIds, snapshotUser } from "../snapshots";
@@ -12,6 +13,7 @@ export interface NightlyDeps {
   syncUser?: (db: Db, userId: string, provider: IntegrationProvider, today: string) => Promise<unknown>;
   snapshot?: (db: Db, userId: string, today: string) => Promise<void>;
   syncRenta?: (db: Db, userId: string, today: string) => Promise<void>;
+  accrue?: (db: Db, userIds: string[], today: string) => Promise<{ failed: number }>;
 }
 
 export interface NightlyResult {
@@ -20,18 +22,30 @@ export interface NightlyResult {
   users: number;
   failed: number;
   integrationFailures: number;
+  accrualFailures: number;
 }
 
-// Job de las 23:00 (Bogotá). Primero sincroniza Binance e IBKR de todos los usuarios con credenciales
-// (si MODULE_INTEGRACIONES está activo) y después escribe los snapshots. Un usuario que falla no
-// detiene a los demás. Los fallos de sincronización quedan en last_error; los de snapshot dan ok=false.
+// Job de las 23:00 (Bogotá). Primero acumula los rendimientos de cajitas y CDT, así una caída de Binance o IBKR
+// no los impide. Después sincroniza Binance e IBKR de todos los usuarios con credenciales (si MODULE_INTEGRACIONES
+// está activo) y por último escribe los snapshots, que ya incluyen esos rendimientos. Un usuario que falla no
+// detiene a los demás. Los fallos de sincronización quedan en last_error; los de rendimientos y de snapshot dan ok=false.
 export async function runNightlyJob(db: Db, env: ModuleEnv, today: string, deps: NightlyDeps = {}): Promise<NightlyResult> {
   const listUsers = deps.listUsers ?? listUserIds;
   const syncUser = deps.syncUser ?? syncForNightly;
+  const accrue = deps.accrue ?? runAccrualJob;
   const snapshot = deps.snapshot ?? snapshotUser;
   const syncRenta = deps.syncRenta ?? refreshRentaPendings;
 
   const userIds = await listUsers(db);
+
+  // Rendimientos antes de las integraciones y de los snapshots. Una excepción inesperada no impide los snapshots.
+  let accrualFailures = 0;
+  try {
+    accrualFailures = (await accrue(db, userIds, today)).failed;
+  } catch (error) {
+    accrualFailures = 1;
+    console.error("Job de rendimientos fallido:", error instanceof Error ? error.message : "error");
+  }
 
   let integrationFailures = 0;
   if (isModuleEnabled("integraciones", env)) {
@@ -69,7 +83,14 @@ export async function runNightlyJob(db: Db, env: ModuleEnv, today: string, deps:
     }
   }
 
-  return { ok: failed === 0, date: today, users: userIds.length, failed, integrationFailures };
+  return {
+    ok: failed === 0 && accrualFailures === 0,
+    date: today,
+    users: userIds.length,
+    failed,
+    integrationFailures,
+    accrualFailures,
+  };
 }
 
 // Sincroniza los pendientes de Renta del año de `today`, leyendo el estado actual de cada usuario.

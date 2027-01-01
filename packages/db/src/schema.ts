@@ -137,11 +137,19 @@ export const accounts = pgTable(
     dueDay: integer("due_day"),
     isLiability: boolean("is_liability").default(false).notNull(),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
+    // Tasa E.A. del saldo propio de una cajita. Null: sin rendimiento.
+    annualRateEa: numeric("annual_rate_ea", { precision: 10, scale: 6 }),
+    // Último día civil de Bogotá acumulado en el saldo propio.
+    lastAccruedOn: date("last_accrued_on", { mode: "string" }),
     ...timestamps,
   },
   (t) => [
     index("accounts_user_parent_idx").on(t.userId, t.parentId),
     index("accounts_sync_ref_idx").on(t.userId, t.syncSource, t.externalRef),
+    check(
+      "accounts_annual_rate_check",
+      sql`${t.annualRateEa} IS NULL OR (${t.annualRateEa} >= 0 AND ${t.annualRateEa} <= 1 AND ${t.kind} = 'cajita')`,
+    ),
     check(
       "accounts_kind_check",
       sql`${t.kind} IN ('cash', 'bank', 'virtual', 'cajita', 'cdt', 'broker', 'portfolio', 'crypto', 'credit_card', 'loan')`,

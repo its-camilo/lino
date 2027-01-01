@@ -215,13 +215,17 @@ function AnalysisReady({
               {metrics.projection.basis === "cagr"
                 ? `Con el CAGR de ${formatPercent(metrics.projection.ratePct)}.`
                 : `Con el TWR del periodo (${formatPercent(metrics.projection.ratePct)}), sin anualizar.`}
+              {metrics.projection.yieldGain !== null &&
+                " El resto del patrimonio usa esa tasa; cajitas y CDT crecen con sus tasas propias."}
             </p>
           </div>
           <div className="card">
             <p className="stat-label">Previsión</p>
             <p className="stat-value">{forecast ? FORECAST_LABEL[forecast.trend] ?? forecast.trend : "—"}</p>
             <p className="muted" style={{ fontSize: 13 }}>
-              Tendencia de 30 días del saldo neto.
+              {forecast?.yieldGrowth
+                ? "Resto del patrimonio más el rendimiento de cajitas y CDT."
+                : "Tendencia de 30 días del saldo neto."}
               {forecast?.monthlyChangePct ? ` Cambio mensual estimado: ${formatPercent(forecast.monthlyChangePct)}.` : ""}
             </p>
           </div>

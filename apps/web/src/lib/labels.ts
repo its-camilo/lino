@@ -51,6 +51,7 @@ const TOOL_LABELS: Record<string, string> = {
   "audit.revert": "Reversión",
   "renta.pending.answer": "Respuesta a pendiente de Renta",
   "renta.sync_pendings": "Pendientes de Renta actualizados",
+  "accrual.daily": "Rendimiento diario",
   upsert_account: "Crear o editar cuenta",
   upsert_cdt: "Crear o editar CDT",
   update_manual_balance: "Actualizar saldo",
@@ -78,6 +79,7 @@ export const REVERTIBLE_TOOLS: ReadonlySet<string> = new Set([
   "transactions.create",
   "transactions.update",
   "settings.update",
+  "accrual.daily",
 ]);
 
 export const AUDIT_ENTITY_LABELS: Record<string, string> = {
@@ -92,6 +94,7 @@ export const ACTOR_TYPE_LABELS: Record<string, string> = {
   ui: "Web",
   gemini_assistant: "Asistente",
   mcp_client: "Cliente MCP",
+  system: "Sistema",
 };
 
 // Herramientas que el asistente puede usar, en español. Las que no estén aquí se muestran con un texto genérico.

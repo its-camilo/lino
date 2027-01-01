@@ -52,10 +52,10 @@ const sample: AnalysisResponse = {
     maxDrawdownPct: "0.00",
     currentDrawdownPct: "0.00",
     cagrPct: null,
-    projection: { basis: "twr_periodo", ratePct: "4.17", projectedNetWorth: "1302083.3333" },
+    projection: { basis: "twr_periodo", ratePct: "4.17", projectedNetWorth: "1302083.3333", yieldGain: null },
     skippedDays: 0,
   },
-  forecast: { trend: "positiva", monthlyChangePct: "2.10", projectedNetWorth: "1300000.0000" },
+  forecast: { trend: "positiva", monthlyChangePct: "2.10", projectedNetWorth: "1300000.0000", yieldGrowth: null },
   series: [{ date: "2027-03-01", grossBalance: "1000000.0000", netWorth: "1000000.0000", buyingPower: "1000000.0000" }],
 };
 

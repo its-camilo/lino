@@ -1,8 +1,10 @@
-import { eq, or } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import type { UserSettings } from "@lino/contracts";
-import { accounts, auditLogs, type DbTransaction, transactions, userSettings } from "@lino/db";
+import { add, dec, type Dec, toFixed } from "@lino/core";
+import { accounts, auditLogs, cdts, type DbTransaction, transactions, userSettings } from "@lino/db";
 import { type AuditActor, idempotentWrite } from "./audit";
 import { type AccountSnapshot, restoreAccountSnapshot } from "./accounts";
+import { ACCRUAL_TOOL, type AccrualSnapshot, sameAccrualState } from "./accrual";
 import { ApiError } from "./errors";
 import type { BalanceSnapshot, TransactionSnapshot } from "./transactions";
 
@@ -53,15 +55,95 @@ async function deleteCreatedAccount(tx: DbTransaction, accountId: string): Promi
   await tx.delete(accounts).where(eq(accounts.id, accountId));
 }
 
-// Devuelve los saldos de cada cuenta del movimiento a su valor previo.
-async function restoreBalances(tx: DbTransaction, balances: BalanceSnapshot[]): Promise<void> {
+// Rendimientos diarios que una cuenta acumuló después de `since` y que siguen vigentes.
+async function accruedInterestSince(tx: DbTransaction, userId: string, accountId: string, since: Date): Promise<Dec> {
+  const entries = await tx
+    .select({ afterJson: auditLogs.afterJson })
+    .from(auditLogs)
+    .where(
+      and(
+        eq(auditLogs.userId, userId),
+        eq(auditLogs.toolName, ACCRUAL_TOOL),
+        eq(auditLogs.entityId, accountId),
+        gt(auditLogs.createdAt, since),
+        isNull(auditLogs.revertedAt),
+      ),
+    );
+  // Los intereses ya son saldo: se suman al valor previo para no perderlos al deshacer el movimiento.
+  return entries.reduce((acc, entry) => {
+    const interest = (entry.afterJson as { interest?: string } | null)?.interest ?? "0";
+    return add(acc, dec(interest));
+  }, dec("0"));
+}
+
+// Devuelve los saldos de cada cuenta del movimiento a su valor previo. Los rendimientos acumulados
+// después del movimiento se conservan sumándolos al valor previo.
+async function restoreBalances(tx: DbTransaction, userId: string, balances: BalanceSnapshot[], since: Date): Promise<void> {
   for (const balance of balances) {
+    const interest = await accruedInterestSince(tx, userId, balance.accountId, since);
+    const ownBalance = toFixed(add(dec(balance.ownBalance), interest), 4);
     const restored = await tx
       .update(accounts)
-      .set({ ownBalance: balance.ownBalance, currentDebt: balance.currentDebt, updatedAt: new Date() })
+      .set({ ownBalance, currentDebt: balance.currentDebt, updatedAt: new Date() })
       .where(eq(accounts.id, balance.accountId))
       .returning({ id: accounts.id });
     if (restored.length === 0) throw new ApiError(409, "Una cuenta del movimiento ya no existe");
+  }
+}
+
+// Un rendimiento posterior en la cuenta impide revertir una edición: restaurar su fecha de acumulado
+// haría que el job volviera a acumular días que ya tienen bitácora. Revierte primero los más recientes.
+async function assertNoLaterAccruals(tx: DbTransaction, userId: string, accountIds: string[], since: Date): Promise<void> {
+  if (accountIds.length === 0) return;
+  const [later] = await tx
+    .select({ id: auditLogs.id })
+    .from(auditLogs)
+    .where(
+      and(
+        eq(auditLogs.userId, userId),
+        eq(auditLogs.toolName, ACCRUAL_TOOL),
+        inArray(auditLogs.entityId, accountIds),
+        gt(auditLogs.createdAt, since),
+        isNull(auditLogs.revertedAt),
+      ),
+    )
+    .limit(1);
+  if (later) {
+    throw new ApiError(409, "Hay rendimientos posteriores en esta cuenta. Revierte primero los más recientes.");
+  }
+}
+
+// Revierte el rendimiento de una cuenta: vuelve al saldo y la fecha de antes, y al estado del CDT.
+// Solo procede si la cuenta sigue exactamente como la dejó el job. Si hubo cambios después, falla.
+async function revertAccrual(tx: DbTransaction, userId: string, entry: AuditRow): Promise<void> {
+  const accountId = requireEntityId(entry);
+  const before = entry.beforeJson as AccrualSnapshot | null;
+  const after = entry.afterJson as AccrualSnapshot | null;
+  if (!before || !after) throw new ApiError(409, "La entrada de bitácora no tiene el estado del rendimiento");
+
+  const [account] = await tx
+    .select()
+    .from(accounts)
+    .where(and(eq(accounts.id, accountId), eq(accounts.userId, userId)))
+    .for("update");
+  if (!account) throw new ApiError(409, "La cuenta ya no existe");
+
+  const [cdt] = await tx.select().from(cdts).where(eq(cdts.accountId, accountId)).limit(1);
+  const current: AccrualSnapshot = {
+    ownBalance: account.ownBalance,
+    lastAccruedOn: account.lastAccruedOn,
+    cdtStatus: cdt?.status ?? null,
+  };
+  if (!sameAccrualState(current, after)) {
+    throw new ApiError(409, "La cuenta cambió después de este rendimiento. Revierte primero los cambios más recientes.");
+  }
+
+  await tx
+    .update(accounts)
+    .set({ ownBalance: before.ownBalance, lastAccruedOn: before.lastAccruedOn, updatedAt: new Date() })
+    .where(eq(accounts.id, accountId));
+  if (cdt && before.cdtStatus !== null) {
+    await tx.update(cdts).set({ status: before.cdtStatus }).where(eq(cdts.accountId, accountId));
   }
 }
 
@@ -76,12 +158,18 @@ async function applyRevert(tx: DbTransaction, userId: string, entry: AuditRow): 
   // La bitácora guarda estos valores como JSON que escribe este módulo. Se leen con su forma esperada.
   const before = entry.beforeJson;
 
+  if (toolName === ACCRUAL_TOOL) {
+    await revertAccrual(tx, userId, entry);
+    return;
+  }
   if (ACCOUNT_CREATION.has(toolName) && before === null) {
     await deleteCreatedAccount(tx, requireEntityId(entry));
     return;
   }
   if (ACCOUNT_UPDATE.has(toolName) && before !== null) {
-    await restoreAccountSnapshot(tx, userId, requireEntityId(entry), before as AccountSnapshot);
+    const accountId = requireEntityId(entry);
+    await assertNoLaterAccruals(tx, userId, [accountId], entry.createdAt);
+    await restoreAccountSnapshot(tx, userId, accountId, before as AccountSnapshot);
     return;
   }
 
@@ -91,7 +179,7 @@ async function applyRevert(tx: DbTransaction, userId: string, entry: AuditRow): 
       const id = requireEntityId(entry);
       await transactionExists(tx, id);
       await tx.delete(transactions).where(eq(transactions.id, id));
-      await restoreBalances(tx, balances);
+      await restoreBalances(tx, userId, balances, entry.createdAt);
       return;
     }
     case "transactions.update": {
@@ -105,7 +193,7 @@ async function applyRevert(tx: DbTransaction, userId: string, entry: AuditRow): 
           occurredAt: new Date(transaction.occurredAt),
         })
         .where(eq(transactions.id, id));
-      await restoreBalances(tx, balances);
+      await restoreBalances(tx, userId, balances, entry.createdAt);
       return;
     }
     case "settings.update": {
@@ -140,7 +228,14 @@ export function revertAuditEntry(
 
       await applyRevert(tx, userId, entry);
 
-      await tx.update(auditLogs).set({ revertedAt: new Date() }).where(eq(auditLogs.id, auditId));
+      // Un rendimiento revertido libera su clave: el job puede volver a acumular ese día.
+      await tx
+        .update(auditLogs)
+        .set({
+          revertedAt: new Date(),
+          ...(entry.toolName === ACCRUAL_TOOL ? { idempotencyKey: null } : {}),
+        })
+        .where(eq(auditLogs.id, auditId));
 
       return {
         result: { revertedAuditId: auditId, revertedToolName: entry.toolName },

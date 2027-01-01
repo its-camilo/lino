@@ -28,7 +28,7 @@ function daysInMonth(y: number, m: number): number {
   return new Date(Date.UTC(y, m, 0)).getUTCDate();
 }
 
-function addDays(date: string, days: number): string {
+export function addDays(date: string, days: number): string {
   const { y, m, d } = parts(date);
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 }
@@ -119,6 +119,15 @@ export interface ForecastResult {
   monthlyChangePct: string | null;
   // Valor proyectado a 30 días después del último snapshot.
   projectedNetWorth: string;
+  // Crecimiento por rendimiento de cajitas y CDT. Null si el usuario no tiene cuentas con rendimiento.
+  yieldGrowth: YieldGrowth | null;
+}
+
+export interface YieldGrowth {
+  // Saldo hoy de las cuentas con rendimiento, en moneda nativa.
+  balance: string;
+  // Rendimiento proyectado a 30 días, en moneda nativa.
+  gain: string;
 }
 
 const FORECAST_WINDOW_DAYS = 30;
@@ -160,12 +169,12 @@ export function computeForecast(
 
   if (meanY === 0) {
     const trend: ForecastTrend = slope > 0 ? "positiva" : slope < 0 ? "negativa" : "estable";
-    return { trend, monthlyChangePct: null, projectedNetWorth };
+    return { trend, monthlyChangePct: null, projectedNetWorth, yieldGrowth: null };
   }
 
   const monthlyPct = ((slope * FORECAST_WINDOW_DAYS) / Math.abs(meanY)) * 100;
   const trend: ForecastTrend =
     monthlyPct > TREND_THRESHOLD_PCT ? "positiva" : monthlyPct < -TREND_THRESHOLD_PCT ? "negativa" : "estable";
 
-  return { trend, monthlyChangePct: monthlyPct.toFixed(2), projectedNetWorth };
+  return { trend, monthlyChangePct: monthlyPct.toFixed(2), projectedNetWorth, yieldGrowth: null };
 }

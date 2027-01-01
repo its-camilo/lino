@@ -51,7 +51,7 @@ const upsertAccount: McpWriteTool<typeof UpsertAccountMcpInputSchema> = {
   module: "cuentas",
   scope: "lino:write",
   description:
-    "Crea una cuenta (sin id; exige name, kind y currency) o actualiza una existente (con id; solo cambian los campos enviados). Los CDT van en upsert_cdt.",
+    "Crea una cuenta (sin id; exige name, kind y currency) o actualiza una existente (con id; solo cambian los campos enviados). annualRateEa (decimal, 0.094 = 9,4 % E.A.) solo aplica a cajitas; null la quita. Los CDT van en upsert_cdt.",
   inputSchema: UpsertAccountMcpInputSchema,
   summarize: (input) => summarizeAccountUpsert(input),
   execute: ({ tx, userId, actor }, input) => upsertAccountMcp(tx, userId, input, actor),
