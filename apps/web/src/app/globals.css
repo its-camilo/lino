@@ -1137,3 +1137,260 @@ select {
     max-height: 52dvh;
   }
 }
+
+/* ---------- Renta (M6) ---------- */
+
+/* Distintivo numérico sobre el botón de la barra superior. */
+.topbar-badge-host {
+  position: relative;
+}
+
+.topbar-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--lino-accent);
+  color: var(--lino-texto-sobre-acento, var(--lino-bg-surface));
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.renta-header {
+  align-items: flex-start;
+}
+
+.renta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.renta-actions a[aria-disabled="true"] {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.renta-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.renta-disclaimer {
+  border-color: var(--lino-accent);
+  font-size: 14px;
+}
+
+.renta-disclaimer p {
+  color: var(--lino-text-primary);
+}
+
+.renta-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.renta-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.renta-incomplete {
+  color: var(--lino-status-negative);
+  font-size: 14px;
+  max-width: 420px;
+}
+
+.renta-note {
+  font-size: 14px;
+  margin-bottom: 10px;
+}
+
+.renta-verdict {
+  font-size: 17px;
+  font-weight: 650;
+  margin-bottom: 4px;
+}
+
+.renta-alert {
+  border: 1px solid var(--lino-status-negative);
+  border-radius: var(--lino-radius-card);
+  padding: 14px 16px;
+  color: var(--lino-status-negative);
+  background: var(--lino-bg-surface);
+}
+
+.renta-alert-title {
+  font-weight: 650;
+  margin-bottom: 4px;
+}
+
+.renta-alert p {
+  color: var(--lino-text-primary);
+}
+
+.renta-list {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--lino-text-secondary);
+}
+
+.renta-dl {
+  margin: 0;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
+.renta-dl dt {
+  font-size: 13px;
+  color: var(--lino-text-secondary);
+}
+
+.renta-dl dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.table-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.data-table th,
+.data-table td {
+  padding: 9px 10px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--lino-border-default);
+}
+
+.data-table th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lino-text-secondary);
+  white-space: nowrap;
+}
+
+.data-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.renta-pending {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.renta-pending-question {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.renta-pending-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.renta-pending-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.renta-classify-head {
+  justify-content: space-between;
+}
+
+.renta-classify-controls {
+  align-items: center;
+}
+
+.renta-classify-controls .field {
+  min-width: 180px;
+}
+
+.check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--lino-text-secondary);
+  cursor: pointer;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (max-width: 800px) {
+  .renta-pending-actions {
+    justify-content: flex-start;
+  }
+
+  .renta-classify-controls .field {
+    min-width: 0;
+    flex: 1 1 160px;
+  }
+}
+
+/* Impresión: solo el borrador, sin navegación ni botones. */
+@media print {
+  .sidebar,
+  .topbar,
+  .bottom-nav,
+  .no-print,
+  .tabs,
+  .renta-actions {
+    display: none !important;
+  }
+
+  .app-frame,
+  .app-main,
+  .content {
+    display: block;
+    padding: 0;
+  }
+
+  .card {
+    border: 1px solid var(--lino-border-default);
+    break-inside: avoid;
+  }
+
+  body {
+    background: var(--lino-bg-surface);
+  }
+}

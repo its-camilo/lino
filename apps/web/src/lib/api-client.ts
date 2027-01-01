@@ -1,8 +1,10 @@
 // Cliente HTTP para la API de Lino. Lanza ApiClientError con el mensaje que devuelve el servidor.
 import type {
+  AnswerTaxPendingInput,
   AssistantThreadDetailDto,
   AssistantThreadDto,
   AuditLogDto,
+  ClassifyTransactionInput,
   CreateMcpTokenInput,
   IntegrationAccountDto,
   IntegrationProvider,
@@ -11,9 +13,12 @@ import type {
   OAuthGrantDto,
   PendingWriteDto,
   PendingWriteStatus,
+  RentaDraftResponse,
   SaveBinanceInput,
   SaveIbkrInput,
   SyncResultDto,
+  TaxPendingItem,
+  TaxPendingsResponse,
 } from "@lino/contracts";
 import type {
   ApprovePendingWriteResponse,
@@ -190,4 +195,41 @@ export function getAssistantThread(id: string): Promise<AssistantThreadDetailDto
 
 export function deleteAssistantThread(id: string): Promise<{ deleted: true }> {
   return apiRequest<{ deleted: true }>(`/api/assistant/threads/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+// ---------- Renta (M6) ----------
+
+// Borrador del año (sin año: el año por defecto del servidor). Sincroniza los pendientes.
+export function getRentaDraft(year?: number): Promise<RentaDraftResponse> {
+  return apiRequest<RentaDraftResponse>(year === undefined ? "/api/renta" : `/api/renta?year=${year}`);
+}
+
+// Pendientes abiertos de Renta. Con year, solo los de ese año.
+export function listTaxPendings(year?: number): Promise<TaxPendingsResponse> {
+  const query = year === undefined ? "" : `?${new URLSearchParams({ year: String(year) })}`;
+  return apiRequest<TaxPendingsResponse>(`/api/renta/pendings${query}`);
+}
+
+export function answerTaxPending(
+  id: string,
+  body: Omit<AnswerTaxPendingInput, "idempotencyKey">,
+): Promise<{ result: TaxPendingItem; replayed: boolean; auditLogId: string }> {
+  return apiRequest(`/api/renta/pendings/${encodeURIComponent(id)}/answer`, {
+    method: "POST",
+    body: { ...body, idempotencyKey: newIdempotencyKey() },
+  });
+}
+
+export function classifyTransaction(
+  id: string,
+  body: Omit<ClassifyTransactionInput, "idempotencyKey">,
+): Promise<{ replayed: boolean; auditLogId: string }> {
+  return apiRequest(`/api/renta/transactions/${encodeURIComponent(id)}/classify`, {
+    method: "POST",
+    body: { ...body, idempotencyKey: newIdempotencyKey() },
+  });
+}
+
+export function rentaExportUrl(year: number): string {
+  return `/api/renta/export?${new URLSearchParams({ year: String(year), format: "csv" })}`;
 }

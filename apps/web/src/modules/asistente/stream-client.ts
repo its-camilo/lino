@@ -36,15 +36,17 @@ export function splitSseFrames(buffer: string): { frames: { event: string; data:
 
 // Envía el mensaje y va llamando a los manejadores a medida que llegan los eventos.
 // Un error de red o un estado HTTP distinto de 200 lanza ApiClientError con el mensaje del servidor.
+// mode "renta" pide las instrucciones de la declaración (solo con MODULE_RENTA activo).
 export async function sendAssistantMessage(
   threadId: string,
   content: string,
   handlers: AssistantStreamHandlers,
+  mode: "general" | "renta" = "general",
 ): Promise<void> {
   const response = await fetch(`/api/assistant/threads/${encodeURIComponent(threadId)}/messages`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-    body: JSON.stringify({ content }),
+    body: JSON.stringify({ content, mode }),
     credentials: "same-origin",
   });
 

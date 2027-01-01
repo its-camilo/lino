@@ -46,3 +46,13 @@ export function EyeIcon({ off }: { off: boolean }) {
     </svg>
   );
 }
+
+// Declaración de renta: hoja con líneas de cifras.
+export function TaxIcon() {
+  return (
+    <svg {...common}>
+      <path d="M6 3h9l4 4v14H6z" />
+      <path d="M9 12h7M9 16h5M9 8h3" />
+    </svg>
+  );
+}

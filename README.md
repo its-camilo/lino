@@ -161,6 +161,47 @@ El token solo descarga reportes. No puede operar.
 
 Sincroniza con **Sincronizar ahora** o deja que el trabajo nocturno lo haga. Cada sincronización reemplaza los holdings de la cuenta por lo que leyó del proveedor.
 
+## Declaración de renta (módulo Renta)
+
+Renta arma un **borrador de apoyo** de la declaración de renta de una persona natural con lo que registras en Lino: obligación de declarar, borrador 210, exógena propia y pendientes. Lino no presenta declaraciones ante la DIAN ni es asesoría tributaria definitiva. Revisa siempre el borrador con un contador.
+
+- **Activar:** `MODULE_RENTA=true`. Viene apagado por defecto. Con el módulo apagado, las rutas responden 404 y sus herramientas MCP no se registran.
+- **Dónde está:** el botón de Renta en la barra superior (con el número de pendientes abiertos), la pantalla `/renta` y Perfil → Declaración de renta.
+- **Años:** 2025, 2026 y 2027, con sus UVT y topes en la tabla `tax_years`.
+
+### Fuentes de los datos fiscales
+
+| Dato | Valor | Fuente |
+| --- | --- | --- |
+| UVT 2025 | $49.799 | Resolución DIAN 000193 del 4 de diciembre de 2024 (Diario Oficial 52.961). [Normograma DIAN](https://normograma.dian.gov.co/dian/compilacion/docs/resolucion_dian_0193_2024.htm) |
+| UVT 2026 | $52.374 | Resolución DIAN 000238 del 15 de diciembre de 2025. [Normograma DIAN](https://normograma.dian.gov.co/dian/compilacion/docs/resolucion_dian_0238_2025.htm) |
+| UVT 2027 | $55.673 | Resolución DIAN 000045 del 23 de diciembre de 2026. Confirmada en la prensa que cubrió la resolución y en el [proyecto publicado por la DIAN el 25 de noviembre de 2026](https://www.dian.gov.co/Prensa/Paginas/NN-Proyecto-de-Resolucion-25-11-2026.aspx). Cotejar el texto firmado en el normograma antes de usarla para una declaración. |
+| Topes para declarar | 4.500 UVT de patrimonio bruto; 1.400 UVT de ingresos brutos (desde), consumos con tarjeta, compras y consignaciones (más de) | Estatuto Tributario arts. 592 y 594-3; DUR 1625 de 2016, art. 1.6.1.13.2.7 |
+| Tabla marginal | 0 % hasta 1.090 UVT; luego 19 %, 28 %, 33 %, 35 %, 37 % y 39 % | Art. 241 ET, Ley 2010 de 2019, art. 34 |
+| Rentas exentas y deducciones | El menor entre 40 % del ingreso neto y 1.340 UVT | Art. 336 ET, Ley 2277 de 2022, art. 7 |
+| Ganancias ocasionales | 15 % | Art. 314 ET, Ley 2277 de 2022 |
+| Patrimonio en moneda extranjera | TRM oficial del 31 de diciembre del año gravable | Art. 269 ET. TRM de [datos.gov.co](https://www.datos.gov.co/resource/ceyp-9c7c.json) |
+| Comparación patrimonial | Aumento del patrimonio líquido frente a las rentas registradas | Arts. 236 a 239 ET |
+
+Las referencias a artículos vienen de la especificación del proyecto (spec v1.1, sección 6.5). Verifícalas con un contador antes de presentar algo.
+
+### Qué calcula
+
+- **Obligación de declarar:** cinco criterios con su valor en COP y en UVT. Basta con que uno se cumpla.
+- **Borrador 210:** patrimonio bruto, deudas y patrimonio líquido al 31 de diciembre; cédula general (trabajo, capital y no laborales); ingresos no constitutivos; rentas exentas con tope; renta líquida; impuesto del art. 241; ganancias ocasionales; retenciones y saldo. Cada línea trae su fórmula, su artículo y los movimientos que la componen.
+- **Exógena propia:** movimientos agrupados por concepto, contraparte, categoría fiscal y cuenta, con el patrimonio de cada cuenta al cierre.
+- **Pendientes:** preguntas que faltan para completar el borrador. Por ejemplo, un ingreso sin contraparte, un movimiento sin descripción o sin categoría, una transferencia con un solo lado, un CDT con rendimientos sin retención, una cuenta en dólares sin TRM del 31 de diciembre y una diferencia patrimonial de más de 10 UVT. Se responden en la pantalla de Renta, en Perfil o con el Asistente (`/asistente?modo=renta`). Cada respuesta queda en la bitácora.
+- **CSV:** `Exportar CSV` en la pantalla de Renta entrega el borrador y la exógena para el contador. Es UTF-8 con BOM, y las celdas de texto que empiezan con `=`, `+`, `-` o `@` se neutralizan.
+
+### Supuestos y límites
+
+- Las cifras salen solo de lo que hay en Lino. Si tienes ingresos o cuentas fuera de Lino, el borrador no los incluye.
+- Los códigos de línea (`PAT-01`, `ING-02`, …) son internos. No son números de casilla oficiales del Formulario 210; eso queda para el contador.
+- Un rendimiento sin categoría se trata como renta de capital. Un ingreso sin categoría no entra en la cédula general hasta clasificarlo.
+- Las consignaciones cuentan ingresos, rendimientos y transferencias que entran a cuentas financieras. Confirma ese criterio con el contador.
+- Para el año en curso, el patrimonio usa saldos actuales y el borrador es provisional.
+- Si falta una TRM o una foto de saldos, el borrador queda marcado como incompleto.
+
 ## Licencia
 
 MIT. Ver [LICENSE](./LICENSE).

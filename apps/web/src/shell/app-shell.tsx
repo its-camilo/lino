@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { ChartIcon, ChatIcon, EyeIcon, HomeIcon, WalletIcon } from "./icons";
+import { ChartIcon, ChatIcon, EyeIcon, HomeIcon, TaxIcon, WalletIcon } from "./icons";
 import { LinoLogo } from "./logo";
 import { useSettings } from "./settings-context";
 
@@ -17,10 +17,15 @@ interface NavItem {
 export function AppShell({
   showAnalisis,
   showAsistente,
+  showRenta,
+  rentaOpenCount,
   children,
 }: {
   showAnalisis: boolean;
   showAsistente: boolean;
+  showRenta: boolean;
+  // Pendientes de Renta abiertos. Se muestran como badge en la barra superior.
+  rentaOpenCount: number;
   children: ReactNode;
 }) {
   const pathname = usePathname();
@@ -52,7 +57,7 @@ export function AppShell({
       </aside>
 
       <div className="app-main">
-        <Topbar showAsistente={showAsistente} />
+        <Topbar showAsistente={showAsistente} showRenta={showRenta} rentaOpenCount={rentaOpenCount} />
         <main className="content">{children}</main>
       </div>
 
@@ -68,7 +73,15 @@ export function AppShell({
   );
 }
 
-function Topbar({ showAsistente }: { showAsistente: boolean }) {
+function Topbar({
+  showAsistente,
+  showRenta,
+  rentaOpenCount,
+}: {
+  showAsistente: boolean;
+  showRenta: boolean;
+  rentaOpenCount: number;
+}) {
   const pathname = usePathname();
   const { settings, user, update } = useSettings();
   const avatarUrl = settings.avatarUrl ?? user.image;
@@ -85,6 +98,22 @@ function Topbar({ showAsistente }: { showAsistente: boolean }) {
         <Avatar src={avatarUrl} name={name} size={36} />
       </Link>
       <div className="topbar-actions">
+        {showRenta ? (
+          <Link
+            href="/renta"
+            className="btn-icon topbar-badge-host"
+            aria-label={rentaOpenCount > 0 ? `Renta, ${rentaOpenCount} pendientes` : "Renta"}
+            title="Declaración de renta"
+            aria-current={pathname === "/renta" ? "page" : undefined}
+          >
+            <TaxIcon />
+            {rentaOpenCount > 0 ? (
+              <span className="topbar-badge" aria-hidden="true">
+                {rentaOpenCount}
+              </span>
+            ) : null}
+          </Link>
+        ) : null}
         {showAsistente ? (
           <Link
             href="/asistente"
