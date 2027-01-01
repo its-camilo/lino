@@ -540,14 +540,19 @@ select {
   margin: 6px 0 14px;
 }
 
+.hero .badge {
+  background: color-mix(in srgb, var(--lino-hero-texto, var(--lino-text-primary)) 14%, transparent);
+  color: var(--lino-hero-texto, var(--lino-text-primary));
+}
+
 .hero .badge.positive,
 .hero .badge.positiva {
   color: var(--lino-hero-positivo, var(--lino-status-positive));
 }
 
-.hero .badge {
-  background: color-mix(in srgb, var(--lino-hero-texto, var(--lino-text-primary)) 14%, transparent);
-  color: var(--lino-hero-texto, var(--lino-text-primary));
+.hero .badge.negative,
+.hero .badge.negativa {
+  color: var(--lino-hero-negativo, var(--lino-status-negative));
 }
 
 .chart {

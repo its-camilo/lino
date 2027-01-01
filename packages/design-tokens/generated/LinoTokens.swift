@@ -53,6 +53,7 @@ enum LinoTokens {
         static let heroGradienteFin = Color(red: 95 / 255.0, green: 43 / 255.0, blue: 161 / 255.0)
         static let heroTexto = Color(red: 242 / 255.0, green: 233 / 255.0, blue: 225 / 255.0)
         static let heroPositivo = Color(red: 207 / 255.0, green: 248 / 255.0, blue: 224 / 255.0)
+        static let heroNegativo = Color(red: 255 / 255.0, green: 208 / 255.0, blue: 204 / 255.0)
         static let heroLineaSaldo = Color(red: 242 / 255.0, green: 233 / 255.0, blue: 225 / 255.0)
         static let heroLineaNetoDeudas = Color(red: 227 / 255.0, green: 204 / 255.0, blue: 247 / 255.0)
         static let heroLineaPoderCompra = Color(red: 255 / 255.0, green: 217 / 255.0, blue: 168 / 255.0)
