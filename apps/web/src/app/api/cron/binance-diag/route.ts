@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { type Db, getDb, withUserContext } from "@lino/db";
 import { isCronAuthorized } from "@/server/cron-auth";
-import { signQuery, type BinanceCredentials } from "@/server/integrations/binance";
+import { readBinance, signQuery, type BinanceCredentials } from "@/server/integrations/binance";
+import { ProviderError } from "@/server/integrations/types";
 import { errorResponse } from "@/server/errors";
 import { findCredentialRow, readStored } from "@/server/integrations/service";
 import { recordAuditFact } from "@/server/audit";
@@ -105,9 +106,31 @@ function redact(text: string, secrets: readonly string[]): string {
 interface CredentialReport {
   index: number;
   endpoints?: unknown[];
+  lino?: unknown;
   error?: string;
   saved?: boolean;
   saveError?: string;
+}
+
+// Lectura de Lino con el mismo código que usa la sincronización. Solo el mensaje de ProviderError (en español) sale en el reporte.
+async function readLino(creds: BinanceCredentials) {
+  try {
+    const snapshot = await readBinance(creds);
+    const { ownBalance, holdings } = snapshot.root;
+    return {
+      ownBalance,
+      holdings: holdings.map((holding) => ({
+        assetSymbol: holding.assetSymbol,
+        quantity: holding.quantity,
+        priceLocal: holding.priceLocal,
+        valueLocal: holding.valueLocal,
+      })),
+      warnings: [...snapshot.warnings],
+    };
+  } catch (error) {
+    if (error instanceof ProviderError) return { error: error.message };
+    return { error: error instanceof Error ? error.name : "error" };
+  }
 }
 
 // Guarda el JSON ya redactado de cada credencial en la bitácora del dueño. Si falla, deja el nombre del error en el reporte.
@@ -176,6 +199,7 @@ export async function GET(request: Request) {
         endpoints.push(await callEndpoint(spec, creds));
       }
       report.endpoints = endpoints;
+      report.lino = await readLino(creds);
     }
 
     // Cada fila lleva { region, credential } ya redactado. El estado de guardado se añade después, así que no entra en la fila.

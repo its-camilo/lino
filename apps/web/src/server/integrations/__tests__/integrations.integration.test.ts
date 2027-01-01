@@ -49,6 +49,7 @@ const TODAY = "2026-12-30";
 const SNAPSHOT_DAY = "2031-01-15";
 
 // Claves sintéticas. No son credenciales reales.
+// Las claves de Binance usan wallet: "denied" para leer por el respaldo, que tiene estos mismos saldos sintéticos.
 const BINANCE_KEY = "clave-sintetica-binance-0001";
 const BINANCE_SECRET = "secreto-sintetico-binance-0001";
 const BAD_KEY = "clave-sintetica-revocada-0002";
@@ -165,7 +166,7 @@ describe.skipIf(!DATABASE_URL)("integraciones de solo lectura contra Postgres", 
 
   it("guarda Binance cifrado: la base y el estado no muestran la clave ni el secreto", async () => {
     const userId = await newUser();
-    useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS } } });
+    useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS, wallet: "denied" } } });
 
     const { result } = await saveBinance(userId);
     expect(result).toMatchObject({ provider: "binance", configured: true, keyHint: BINANCE_KEY.slice(-4), status: "ok" });
@@ -197,7 +198,7 @@ describe.skipIf(!DATABASE_URL)("integraciones de solo lectura contra Postgres", 
 
   it("un reintento con la misma clave de idempotencia no vuelve a verificar con Binance", async () => {
     const userId = await newUser();
-    const fake = useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS } } });
+    const fake = useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS, wallet: "denied" } } });
     const body = { apiKey: BINANCE_KEY, apiSecret: BINANCE_SECRET, idempotencyKey: key() };
 
     await saveIntegration(db, userId, { provider: "binance", body }, UI_ACTOR);
@@ -229,7 +230,7 @@ describe.skipIf(!DATABASE_URL)("integraciones de solo lectura contra Postgres", 
     const userId = await newUser();
     // Con moneda nativa USD, el valor nativo es el valor USD y no hace falta tasa de cambio.
     await db.update(userSettings).set({ nativeCurrency: "USD" }).where(eq(userSettings.userId, userId));
-    useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS } } });
+    useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS, wallet: "denied" } } });
     await saveBinance(userId);
 
     const { result, replayed } = await syncIntegration(db, userId, "binance", key(), UI_ACTOR);
@@ -270,7 +271,7 @@ describe.skipIf(!DATABASE_URL)("integraciones de solo lectura contra Postgres", 
 
   it("valor nativo null si no hay tasa de cambio hacia la moneda del usuario", async () => {
     const userId = await newUser(); // moneda nativa COP por defecto; la base de prueba no tiene tasas
-    useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS } } });
+    useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS, wallet: "denied" } } });
     await saveBinance(userId);
     await syncIntegration(db, userId, "binance", key(), UI_ACTOR);
 
@@ -281,7 +282,7 @@ describe.skipIf(!DATABASE_URL)("integraciones de solo lectura contra Postgres", 
 
   it("dos sincronizaciones con claves distintas no duplican cuentas ni holdings", async () => {
     const userId = await newUser();
-    useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS } } });
+    useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS, wallet: "denied" } } });
     await saveBinance(userId);
 
     await syncIntegration(db, userId, "binance", key(), UI_ACTOR);
@@ -295,7 +296,7 @@ describe.skipIf(!DATABASE_URL)("integraciones de solo lectura contra Postgres", 
 
   it("con la misma clave devuelve el resultado guardado y no vuelve a llamar a la API", async () => {
     const userId = await newUser();
-    const fake = useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS } } });
+    const fake = useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS, wallet: "denied" } } });
     await saveBinance(userId);
     const idempotencyKey = key();
 
@@ -309,7 +310,7 @@ describe.skipIf(!DATABASE_URL)("integraciones de solo lectura contra Postgres", 
 
   it("una billetera sin permiso no entra en el total y avisa; la cuenta sigue activa", async () => {
     const userId = await newUser();
-    const binance: FakeOptions["binance"] = { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS } };
+    const binance: FakeOptions["binance"] = { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS, wallet: "denied" } };
     useFakes({ binance });
     await saveBinance(userId);
     await syncIntegration(db, userId, "binance", key(), UI_ACTOR);
@@ -326,7 +327,7 @@ describe.skipIf(!DATABASE_URL)("integraciones de solo lectura contra Postgres", 
 
   it("una cuenta sin saldo queda en cero y activa: Binance no se archiva por estar vacía", async () => {
     const userId = await newUser();
-    const binance: FakeOptions["binance"] = { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS } };
+    const binance: FakeOptions["binance"] = { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS, wallet: "denied" } };
     useFakes({ binance });
     await saveBinance(userId);
     await syncIntegration(db, userId, "binance", key(), UI_ACTOR);
@@ -341,7 +342,7 @@ describe.skipIf(!DATABASE_URL)("integraciones de solo lectura contra Postgres", 
 
   it("subcuentas binance:spot y binance:funding de versiones previas se archivan, una sola vez", async () => {
     const userId = await newUser();
-    useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS } } });
+    useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS, wallet: "denied" } } });
     await saveBinance(userId);
     await syncIntegration(db, userId, "binance", key(), UI_ACTOR);
     const [root] = await syncedAccounts(userId, "binance");
@@ -420,7 +421,7 @@ describe.skipIf(!DATABASE_URL)("integraciones de solo lectura contra Postgres", 
   it("una clave de idempotencia usada para Binance no devuelve el resultado de IBKR", async () => {
     const userId = await newUser();
     useFakes({
-      binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS } },
+      binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS, wallet: "denied" } },
       ibkrStatements: [SYNTHETIC_FLEX_XML],
     });
     await saveBinance(userId);
@@ -437,8 +438,8 @@ describe.skipIf(!DATABASE_URL)("integraciones de solo lectura contra Postgres", 
 
   it("si se borra la conexión mientras se lee al proveedor, la sincronización no recrea cuentas", async () => {
     const userId = await newUser();
-    const base = createFakeFetch({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS } } });
-    useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS } } });
+    const base = createFakeFetch({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS, wallet: "denied" } } });
+    useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS, wallet: "denied" } } });
     await saveBinance(userId);
 
     // El borrado ocurre justo después de la primera llamada a Binance, cuando la sincronización ya leyó la credencial.
@@ -464,7 +465,7 @@ describe.skipIf(!DATABASE_URL)("integraciones de solo lectura contra Postgres", 
 
   it("un fallo de Binance queda en last_error y en la bitácora, sin tocar los saldos", async () => {
     const userId = await newUser();
-    const binance: FakeOptions["binance"] = { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS } };
+    const binance: FakeOptions["binance"] = { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS, wallet: "denied" } };
     useFakes({ binance });
     await saveBinance(userId);
     await syncIntegration(db, userId, "binance", key(), UI_ACTOR);
@@ -491,7 +492,7 @@ describe.skipIf(!DATABASE_URL)("integraciones de solo lectura contra Postgres", 
   it("RLS: otro usuario no ve credenciales, holdings ni cuentas sincronizadas", async () => {
     const owner = await newUser();
     const other = await newUser();
-    useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS } } });
+    useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS, wallet: "denied" } } });
     await saveBinance(owner);
     await syncIntegration(db, owner, "binance", key(), UI_ACTOR);
 
@@ -537,7 +538,7 @@ describe.skipIf(!DATABASE_URL)("integraciones de solo lectura contra Postgres", 
 
     beforeEach(async () => {
       userId = await newUser();
-      useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS } } });
+      useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS, wallet: "denied" } } });
       await saveBinance(userId);
       await syncIntegration(db, userId, "binance", key(), UI_ACTOR);
       binanceId = (await syncedAccounts(userId, "binance"))[0]?.id ?? "";
@@ -682,7 +683,7 @@ describe.skipIf(!DATABASE_URL)("integraciones de solo lectura contra Postgres", 
 
   it("borrar la conexión archiva sus cuentas con su último saldo y quita las credenciales", async () => {
     const userId = await newUser();
-    useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS } } });
+    useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS, wallet: "denied" } } });
     await saveBinance(userId);
     await syncIntegration(db, userId, "binance", key(), UI_ACTOR);
 
@@ -698,7 +699,7 @@ describe.skipIf(!DATABASE_URL)("integraciones de solo lectura contra Postgres", 
 
   it("la vista previa lee saldos sin guardar nada", async () => {
     const userId = await newUser();
-    useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS } } });
+    useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS, wallet: "denied" } } });
     await saveBinance(userId);
 
     const preview = await previewIntegration(db, userId, "binance");
@@ -754,7 +755,7 @@ describe.skipIf(!DATABASE_URL)("integraciones de solo lectura contra Postgres", 
     const userId = await newUser();
     await db.update(userSettings).set({ nativeCurrency: "USD" }).where(eq(userSettings.userId, userId));
     await seedRate();
-    useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS } } });
+    useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS, wallet: "denied" } } });
     await saveBinance(userId);
 
     await runNightlyJob(appDb, ENV_ON, SNAPSHOT_DAY, { listUsers: async () => [userId] });
@@ -774,8 +775,8 @@ describe.skipIf(!DATABASE_URL)("integraciones de solo lectura contra Postgres", 
     }
     await seedRate();
     const binance: FakeOptions["binance"] = {
-      [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS },
-      [BAD_KEY]: { restrictions: READ_ONLY_RESTRICTIONS },
+      [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS, wallet: "denied" },
+      [BAD_KEY]: { restrictions: READ_ONLY_RESTRICTIONS, wallet: "denied" },
     };
     useFakes({ binance });
     await saveBinance(good, BINANCE_KEY);
@@ -805,7 +806,7 @@ describe.skipIf(!DATABASE_URL)("integraciones de solo lectura contra Postgres", 
 
   it("sync_integration con confirmación: no lee nada hasta que se aprueba", async () => {
     const userId = await newUser(true);
-    const fake = useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS } } });
+    const fake = useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS, wallet: "denied" } } });
     await saveBinance(userId);
     const readsBefore = fake.calls.filter((c) => c.url.endsWith("/api/v3/account")).length;
 
@@ -833,7 +834,7 @@ describe.skipIf(!DATABASE_URL)("integraciones de solo lectura contra Postgres", 
 
   it("sync_integration sin confirmación se ejecuta al momento", async () => {
     const userId = await newUser(false);
-    useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS } } });
+    useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS, wallet: "denied" } } });
     await saveBinance(userId);
 
     const tool = findEnabledWriteTool("sync_integration", ENV_ON);
@@ -846,7 +847,7 @@ describe.skipIf(!DATABASE_URL)("integraciones de solo lectura contra Postgres", 
 
   it("list_holdings devuelve holdings por cuenta y no incluye secretos", async () => {
     const userId = await newUser();
-    useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS } } });
+    useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS, wallet: "denied" } } });
     await saveBinance(userId);
     await syncIntegration(db, userId, "binance", key(), UI_ACTOR);
 
@@ -862,7 +863,7 @@ describe.skipIf(!DATABASE_URL)("integraciones de solo lectura contra Postgres", 
 
   it("get_integration_status devuelve el estado de cada proveedor sin secretos", async () => {
     const userId = await newUser();
-    useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS } } });
+    useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS, wallet: "denied" } } });
     await saveBinance(userId);
 
     const read = enabledMcpTools(ENV_ON).find((t) => t.name === "get_integration_status");

@@ -43,8 +43,74 @@ export const SYNTHETIC_EARN = {
   locked: [{ asset: "BTC", amount: "0.10000000" }],
 };
 
+// Precios para la cuenta de billeteras. NUUSDT existe pero está inactivo ("0"). No hay VOOUSDT.
+export const WALLET_TICKERS = [
+  { symbol: "QQQBUSDT", price: "500.00000000" },
+  { symbol: "TQQQBUSDT", price: "50.00000000" },
+  { symbol: "BTCUSDT", price: "50000.00000000" },
+  { symbol: "SUSDT", price: "0.02000000" },
+  { symbol: "ESPUSDT", price: "0.05000000" },
+  { symbol: "NUUSDT", price: "0.00000000" },
+];
+
+export interface SyntheticWalletRow {
+  asset: string;
+  free: string;
+  locked?: string;
+  freeze?: string;
+  withdrawing?: string;
+  // Valor en USDT de la fila (quoteAsset=USDT).
+  btcValuation?: string;
+}
+
+export interface SyntheticWallet {
+  walletName: string;
+  assetBalances: SyntheticWalletRow[];
+}
+
+// Cuenta con la forma de la cuenta real de referencia: QQQB en Spot y Funding, acciones EQ_, polvo,
+// Futures con USDT, Earn con BTC, S y ESP, y LD* ausentes. Las cantidades son inventadas.
+export const SYNTHETIC_WALLETS: SyntheticWallet[] = [
+  {
+    walletName: "Spot",
+    assetBalances: [
+      { asset: "TQQQB", free: "0.20000000", locked: "0.00000000", btcValuation: "10.00000000" },
+      { asset: "QQQB", free: "0.10000000", locked: "0.00000000", btcValuation: "50.00000000" },
+      { asset: "USDC", free: "0.00000001", locked: "0.00000000", btcValuation: "0.00000001" },
+    ],
+  },
+  {
+    walletName: "Funding",
+    assetBalances: [
+      { asset: "QQQB", free: "0.30000000", btcValuation: "150.00000000" },
+      { asset: "EQ_NU", free: "9.00000000", btcValuation: "100.00000000" },
+      { asset: "EQ_VOO", free: "0.10000000", btcValuation: "60.00000000" },
+      { asset: "EQ_BE", free: "0.00000001", btcValuation: "0.00000001" },
+      { asset: "USDC", free: "0.01000000", btcValuation: "0.01000000" },
+    ],
+  },
+  {
+    walletName: "USDⓈ-M Futures",
+    assetBalances: [{ asset: "USDT", free: "6.50000000", btcValuation: "6.50000000" }],
+  },
+  {
+    walletName: "Earn",
+    assetBalances: [
+      { asset: "BTC", free: "0.01000000", btcValuation: "500.00000000" },
+      { asset: "S", free: "10.00000000", btcValuation: "0.20000000" },
+      { asset: "ESP", free: "5.00000000", btcValuation: "0.25000000" },
+      { asset: "USDT", free: "0.00000001", btcValuation: "0.00000001" },
+      { asset: "USDC", free: "0.00000001", btcValuation: "0.00000001" },
+    ],
+  },
+  { walletName: "Cross Margin", assetBalances: [] },
+  { walletName: "COIN-M Futures", assetBalances: [] },
+];
+
 export interface SyntheticBinanceKey {
   restrictions: Record<string, unknown>;
+  // Respuesta de wallet/balance. "denied" simula -2015. "sin-assetBalances" simula una forma sin detalle.
+  wallet?: "denied" | "sin-assetBalances" | SyntheticWallet[];
   spot?: Array<{ asset: string; free: string; locked: string }>;
   // "denied" simula que la clave no tiene permiso para Funding (-2015).
   funding?: "denied" | Array<{ asset: string; free: string; locked: string; freeze: string; withdrawing: string }>;
@@ -104,11 +170,14 @@ export interface FakeOptions {
   ibkrSendXml?: string;
   // Si true, el endpoint de precios públicos responde 500.
   pricesDown?: boolean;
+  // Precios públicos de la prueba. Por defecto, SYNTHETIC_TICKERS.
+  tickers?: Array<{ symbol: string; price: string }>;
 }
 
 export interface FakeFetch {
   (input: string | URL | Request, init?: RequestInit): Promise<Response>;
-  calls: Array<{ url: string; method: string; apiKey?: string }>;
+  // query: parámetros de la llamada sin signature, timestamp ni recvWindow.
+  calls: Array<{ url: string; method: string; apiKey?: string; query: Record<string, string> }>;
 }
 
 function json(body: unknown, status = 200): Response {
@@ -129,7 +198,8 @@ export function createFakeFetch(options: FakeOptions): FakeFetch {
     const method = init?.method ?? "GET";
     const headers = new Headers(init?.headers);
     const apiKey = headers.get("X-MBX-APIKEY") ?? undefined;
-    calls.push({ url: `${url.origin}${url.pathname}`, method, ...(apiKey ? { apiKey } : {}) });
+    const query = Object.fromEntries([...url.searchParams].filter(([key]) => !["signature", "timestamp", "recvWindow"].includes(key)));
+    calls.push({ url: `${url.origin}${url.pathname}`, method, query, ...(apiKey ? { apiKey } : {}) });
 
     if (url.hostname === "api.binance.com" || url.hostname === "data-api.binance.vision") {
       if (options.pricesDown && url.pathname === "/api/v3/ticker/price") return json({ code: -1001, msg: "Internal error" }, 500);
@@ -153,14 +223,19 @@ export function createFakeFetch(options: FakeOptions): FakeFetch {
 
 function binanceRoute(url: URL, apiKey: string | undefined, options: FakeOptions): Response {
   // Precios públicos: no llevan firma ni clave.
-  if (url.pathname === "/api/v3/ticker/price") return json(SYNTHETIC_TICKERS);
+  if (url.pathname === "/api/v3/ticker/price") return json(options.tickers ?? SYNTHETIC_TICKERS);
 
   const key = apiKey ? options.binance?.[apiKey] : undefined;
   if (!key) return json({ code: -2015, msg: "Invalid API-key, IP, or permissions for action." }, 401);
 
   if (url.pathname === "/sapi/v1/account/apiRestrictions") return json(key.restrictions);
+  if (url.pathname === "/sapi/v1/asset/wallet/balance") {
+    if (key.wallet === "denied") return json({ code: -2015, msg: "Invalid API-key, IP, or permissions for action." }, 400);
+    if (key.wallet === "sin-assetBalances") return json([{ walletName: "Spot", activate: true, balance: "1.00000000" }]);
+    return json(key.wallet ?? SYNTHETIC_WALLETS);
+  }
   if (url.pathname === "/api/v3/account") return json({ balances: key.spot ?? SYNTHETIC_SPOT });
-  if (url.pathname === "/sapi/v3/asset/getUserAsset") {
+  if (url.pathname === "/sapi/v1/asset/get-funding-asset") {
     if (key.funding === "denied") return json({ code: -2015, msg: "Invalid API-key, IP, or permissions for action." }, 400);
     return json(key.funding ?? SYNTHETIC_FUNDING);
   }
