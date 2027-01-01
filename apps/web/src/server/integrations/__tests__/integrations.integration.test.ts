@@ -37,7 +37,8 @@ import {
   syncIntegration,
   UI_ACTOR,
 } from "../service";
-import { ProviderError } from "../types";
+import { toIntegrationPreview } from "../preview";
+import { ProviderError, type ProviderSnapshot } from "../types";
 import { createFakeFetch, type FakeOptions, FLEX_REFERENCE_XML, READ_ONLY_RESTRICTIONS, SYNTHETIC_FLEX_XML } from "./fixtures";
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -695,6 +696,32 @@ describe.skipIf(!DATABASE_URL)("integraciones de solo lectura contra Postgres", 
     expect(rows.find((r) => r.externalRef === "binance")?.ownBalance).toBe("68850.0000");
     expect(await credsOf(userId)).toHaveLength(0);
     expect((await listIntegrationStatus(db, userId)).find((s) => s.provider === "binance")?.configured).toBe(false);
+  });
+
+  it("sincronizar entrega los saldos de su propia lectura y un reintento no entrega nada", async () => {
+    const userId = await newUser();
+    const fake = useFakes({ binance: { [BINANCE_KEY]: { restrictions: READ_ONLY_RESTRICTIONS, wallet: "denied" } } });
+    await saveBinance(userId);
+    const idempotencyKey = key();
+
+    const snapshots: ProviderSnapshot[] = [];
+    await syncIntegration(db, userId, "binance", idempotencyKey, UI_ACTOR, {}, (snapshot) => snapshots.push(snapshot));
+    expect(snapshots).toHaveLength(1);
+
+    // El saldo entregado es el que quedó guardado, sin otra lectura al proveedor.
+    const [snapshot] = snapshots;
+    const preview = toIntegrationPreview(snapshot!);
+    expect(preview.accounts.map((a) => a.name)).toEqual(["Binance"]);
+    const [root] = await syncedAccounts(userId, "binance");
+    expect(preview.accounts[0]?.ownBalance).toBe(root?.ownBalance);
+    const btc = preview.accounts[0]?.holdings.find((h) => h.assetSymbol === "BTC");
+    expect(btc).toMatchObject({ quantity: "1.1000000000", valueLocal: "66000.0000" });
+
+    const calls = fake.calls.length;
+    const replay = await syncIntegration(db, userId, "binance", idempotencyKey, UI_ACTOR, {}, (snapshot) => snapshots.push(snapshot));
+    expect(replay.replayed).toBe(true);
+    expect(snapshots).toHaveLength(1);
+    expect(fake.calls.length).toBe(calls);
   });
 
   it("la vista previa lee saldos sin guardar nada", async () => {

@@ -1,5 +1,14 @@
 // Formas de respuesta de la API. Las usan el servidor y los componentes cliente.
-import type { Account, CurrencyCode, IntegrationProvider, McpTokenDto, PendingWriteDto, Transaction, UserSettings } from "@lino/contracts";
+import type {
+  Account,
+  CurrencyCode,
+  IntegrationProvider,
+  McpTokenDto,
+  PendingWriteDto,
+  SyncResultDto,
+  Transaction,
+  UserSettings,
+} from "@lino/contracts";
 import type { AccountTreeSummary, ForecastResult, VariationResult } from "@lino/core";
 
 export interface AccountTreeNodeDto extends Account {
@@ -65,6 +74,12 @@ export interface IntegrationPreviewDto {
     ownBalance: string;
     holdings: Array<{ assetSymbol: string; quantity: string; currency: CurrencyCode; valueLocal: string | null }>;
   }>;
+}
+
+// Respuesta de sincronizar. `preview` son los saldos que esta sincronización acaba de leer y guardar.
+// Es null en un reintento idempotente: la UI debe borrar el resultado anterior en ese caso.
+export interface IntegrationSyncResultDto extends SyncResultDto {
+  preview: IntegrationPreviewDto | null;
 }
 
 export interface IntegrationDeleteResultDto {
