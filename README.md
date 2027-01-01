@@ -132,6 +132,8 @@ Lino lee saldos de Binance e Interactive Brokers (IBKR). Solo lee: nunca opera n
 
 Lino lee Spot, Funding y Simple Earn (flexible y bloqueado). Si la clave no tiene permiso para Funding o Earn, esa billetera no entra en el total y Perfil muestra un aviso.
 
+Las rutas que hablan con Binance corren en la región `gru1` (São Paulo), porque `api.binance.com` bloquea las IPs de EE. UU. (HTTP 451). La región está fijada en `apps/web/vercel.json`.
+
 ### IBKR: Activity Flex Query y token
 
 1. En Client Portal, abre **Performance & Reports → Flex Queries**.

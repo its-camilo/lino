@@ -62,7 +62,15 @@ export function checkApiRestrictions(raw: unknown): string | null {
   return null;
 }
 
+// El estado HTTP va antes que el código: 451 y 403 vienen de la red o del firewall, no de la clave.
+// Binance responde 451 con {"code":0} desde IPs de EE. UU.; sin este mapeo el usuario vería "código 0".
 function messageForCode(code: unknown, status: number): string {
+  if (status === 451) {
+    return "Binance bloqueó la solicitud porque salió desde una ubicación restringida (HTTP 451). No es un problema de tu API key.";
+  }
+  if (status === 403) {
+    return "Binance rechazó la solicitud (HTTP 403). Puede ser un bloqueo de red o del firewall de Binance; intenta de nuevo más tarde.";
+  }
   switch (code) {
     case -1022:
       return "La firma no coincide. Revisa que el secret sea el de esta API key.";
@@ -111,6 +119,7 @@ async function signedRequest(
     throw new ProviderError("No pudimos conectar con Binance. Intenta de nuevo en un momento.", 502);
   }
 
+  // Un cuerpo que no es JSON (por ejemplo, una página de bloqueo) no debe romper el mapeo del estado.
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const code = typeof body === "object" && body !== null ? (body as { code?: unknown }).code : undefined;
@@ -125,6 +134,7 @@ async function fetchTickers(deps: ProviderDeps): Promise<Map<string, string>> {
   for (const url of PRICE_URLS) {
     try {
       const response = await doFetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+      // Un 451 (ubicación restringida) o cualquier error pasa al siguiente host.
       if (!response.ok) continue;
       const rows: unknown = await response.json();
       if (!Array.isArray(rows)) continue;

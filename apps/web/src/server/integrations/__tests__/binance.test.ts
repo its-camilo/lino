@@ -177,3 +177,57 @@ describe("readBinance", () => {
     expect(paths.some((p) => /withdraw|transfer|order|universal/i.test(p))).toBe(false);
   });
 });
+
+describe("errores HTTP de Binance", () => {
+  const blockedFetch = (status: number, body: string) =>
+    vi.fn(async () => new Response(body, { status })) as unknown as typeof fetch;
+
+  it("451 con cuerpo JSON se explica como ubicación restringida, no como código 0", async () => {
+    const fetchFn = blockedFetch(451, JSON.stringify({ code: 0, msg: "Service unavailable from a restricted location" }));
+    const error = await verifyBinance(CREDS, { fetch: fetchFn }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ProviderError);
+    expect((error as ProviderError).status).toBe(422);
+    expect((error as ProviderError).message).toBe(
+      "Binance bloqueó la solicitud porque salió desde una ubicación restringida (HTTP 451). No es un problema de tu API key.",
+    );
+    expect((error as ProviderError).message).not.toContain("código 0");
+  });
+
+  it("451 con cuerpo que no es JSON no rompe el mapeo", async () => {
+    const fetchFn = blockedFetch(451, "<html><body>Unavailable For Legal Reasons</body></html>");
+    await expect(verifyBinance(CREDS, { fetch: fetchFn })).rejects.toThrow("HTTP 451");
+  });
+
+  it("403 con cuerpo JSON se explica como bloqueo de red o firewall", async () => {
+    const fetchFn = blockedFetch(403, JSON.stringify({ code: -2015, msg: "Invalid API-key" }));
+    await expect(verifyBinance(CREDS, { fetch: fetchFn })).rejects.toThrow(
+      "Binance rechazó la solicitud (HTTP 403). Puede ser un bloqueo de red o del firewall de Binance; intenta de nuevo más tarde.",
+    );
+  });
+
+  it("403 con cuerpo que no es JSON no rompe el mapeo", async () => {
+    const fetchFn = blockedFetch(403, "Forbidden");
+    await expect(verifyBinance(CREDS, { fetch: fetchFn })).rejects.toThrow("HTTP 403");
+  });
+
+  it("un código de Binance sin estado especial sigue usando su mensaje", async () => {
+    const fetchFn = blockedFetch(400, JSON.stringify({ code: -1022, msg: "Signature" }));
+    await expect(verifyBinance(CREDS, { fetch: fetchFn })).rejects.toThrow("La firma no coincide");
+  });
+
+  it("si api.binance.com responde 451, los precios salen de data-api.binance.vision", async () => {
+    const fake = createFakeFetch({ binance: { [KEY]: { restrictions: READ_ONLY_RESTRICTIONS } } });
+    const blockedTickers = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input) === "https://api.binance.com/api/v3/ticker/price") {
+        return new Response("<html>451</html>", { status: 451 });
+      }
+      return fake(input, init);
+    }) as unknown as typeof fetch;
+
+    const snapshot = await readBinance(CREDS, { fetch: blockedTickers });
+
+    expect(fake.calls.map((c) => c.url)).toContain("https://data-api.binance.vision/api/v3/ticker/price");
+    // Mismos precios que en las pruebas normales: 68850 USD.
+    expect(snapshot.root.ownBalance).toBe("68850.0000");
+  });
+});
