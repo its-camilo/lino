@@ -1,6 +1,7 @@
 // Formas de respuesta de la API. Las usan el servidor y los componentes cliente.
 import type {
   Account,
+  AccountKind,
   CurrencyCode,
   IntegrationProvider,
   McpTokenDto,
@@ -9,7 +10,7 @@ import type {
   Transaction,
   UserSettings,
 } from "@lino/contracts";
-import type { AccountTreeSummary, ForecastResult, VariationResult } from "@lino/core";
+import type { AccountTreeSummary, CreditTotals, ForecastResult, VariationResult } from "@lino/core";
 
 export interface AccountTreeNodeDto extends Account {
   ownBalanceNative: string;
@@ -17,11 +18,36 @@ export interface AccountTreeNodeDto extends Account {
   children: AccountTreeNodeDto[];
 }
 
+// Tarjeta o crédito, fuera del árbol de activos. Importes en su moneda y en la nativa (convertidos con la TRM del día).
+// Los valores que no aplican (cupo de un préstamo) son null y la UI muestra "—".
+export interface CreditProductDto {
+  id: string;
+  name: string;
+  kind: Extract<AccountKind, "credit_card" | "loan">;
+  institution: string | null;
+  cardType: string | null;
+  parentId: string | null;
+  currency: CurrencyCode;
+  creditLimit: string | null;
+  currentDebt: string;
+  available: string | null;
+  creditLimitNative: string | null;
+  currentDebtNative: string;
+  availableNative: string | null;
+}
+
+export interface CreditsSectionDto {
+  products: CreditProductDto[];
+  totals: CreditTotals;
+}
+
 export interface AccountsResponse {
   nativeCurrency: string;
   summary: AccountTreeSummary;
+  // Árbol completo, con créditos. La vista de activos lo filtra con withoutCreditNodes.
   roots: AccountTreeNodeDto[];
   accounts: Account[];
+  credits: CreditsSectionDto;
 }
 
 export interface OverviewPoint {

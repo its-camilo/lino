@@ -53,6 +53,8 @@ const TOOL_LABELS: Record<string, string> = {
   "renta.pending.answer": "Respuesta a pendiente de Renta",
   "renta.sync_pendings": "Pendientes de Renta actualizados",
   "accrual.daily": "Rendimiento diario",
+  "credit_scores.upsert": "Registrar o editar puntaje crediticio",
+  "credit_scores.delete": "Borrar puntaje crediticio",
   upsert_account: "Crear o editar cuenta",
   upsert_cdt: "Crear o editar CDT",
   reorder_accounts: "Reordenar cuentas",
@@ -91,6 +93,7 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   user_settings: "Ajustes",
   audit_log: "Reversión",
   pending_item: "Pendiente de Renta",
+  credit_score: "Puntaje crediticio",
 };
 
 export const ACTOR_TYPE_LABELS: Record<string, string> = {
@@ -126,6 +129,9 @@ const ASSISTANT_TOOL_LABELS: Record<string, string> = {
   list_tax_pendings: "Pendientes de Renta",
   answer_tax_pending: "Responder pendiente de Renta",
   classify_transaction: "Clasificar movimiento",
+  list_credit_scores: "Puntaje crediticio",
+  upsert_credit_score: "Registrar o editar puntaje",
+  delete_credit_score: "Borrar puntaje",
 };
 
 export function assistantToolLabel(name: string): string {

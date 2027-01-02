@@ -17,15 +17,20 @@ import {
   type AccountTreeNode,
   buildAccountTree,
   cmp,
+  creditAmounts,
+  creditNativeAmounts,
   dec,
   type FxRateLookup,
+  isCreditKind,
   isZero,
   MONEY_SCALE,
+  preorder,
+  sumCreditTotals,
   toFixed,
   wouldCreateCycle,
 } from "@lino/core";
 import { accounts, cdts, type DbTransaction } from "@lino/db";
-import type { AccountTreeNodeDto, AccountsResponse } from "@/lib/dto";
+import type { AccountTreeNodeDto, AccountsResponse, CreditProductDto } from "@/lib/dto";
 import { type AuditActor, idempotentWrite, type WriteOutcome, type WriteResult } from "./audit";
 import { accrualTerms, todayInBogota } from "./accrual";
 import { ApiError } from "./errors";
@@ -221,11 +226,34 @@ export function buildAccountsResponse(
     };
   };
 
+  // Productos de crédito en orden de árbol (preorden). Sus importes se convierten con las mismas tasas del árbol.
+  const products: CreditProductDto[] = preorder(tree.roots)
+    .filter((node) => isCreditKind(node.kind))
+    .map((node) => {
+      const dto = dtoById.get(node.id);
+      if (!dto) throw new Error(`Falta el registro de la cuenta ${node.id}`);
+      const amounts = creditAmounts({ creditLimit: node.creditLimit, currentDebt: node.currentDebt });
+      return {
+        id: dto.id,
+        name: dto.name,
+        kind: node.kind as CreditProductDto["kind"],
+        institution: dto.institution,
+        cardType: dto.cardType,
+        parentId: dto.parentId,
+        currency: dto.currency,
+        creditLimit: amounts.creditLimit,
+        currentDebt: amounts.currentDebt,
+        available: amounts.available,
+        ...creditNativeAmounts(amounts, node.currency, nativeCurrency, rates),
+      };
+    });
+
   return {
     nativeCurrency,
     summary: tree.summary,
     roots: tree.roots.map(attach),
     accounts: [...dtoById.values()],
+    credits: { products, totals: sumCreditTotals(products) },
   };
 }
 

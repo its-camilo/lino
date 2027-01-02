@@ -656,3 +656,24 @@ export const pendingItems = pgTable(
     check("pending_items_status_check", sql`${t.status} IN ('open', 'resolved', 'dismissed')`),
   ],
 );
+
+// ---------- Puntaje crediticio (orientativo) ----------
+
+// Puntaje que la persona registra a mano (por defecto Bancolombia). Historial por fecha, con RLS.
+export const creditScores = pgTable(
+  "credit_scores",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    score: integer("score").notNull(),
+    recordedOn: date("recorded_on", { mode: "string" }).notNull(),
+    source: text("source").default("Bancolombia").notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    index("credit_scores_user_recorded_idx").on(t.userId, t.recordedOn, t.createdAt),
+    check("credit_scores_score_check", sql`${t.score} >= 0`),
+  ],
+);

@@ -15,8 +15,18 @@ describe("herramientas de análisis en el MCP", () => {
     expect(exposed).toContain("get_performance_metrics");
   });
 
-  it("son solo lectura", () => {
-    const tools = enabledMcpTools({ MODULE_ANALISIS: "true" }).filter((tool) => tool.module === "analisis");
-    expect(tools.map((tool) => tool.scope)).toEqual(["lino:read", "lino:read"]);
+  it("las de variación son solo lectura; el puntaje crediticio tiene lectura y escrituras", () => {
+    const scopes = Object.fromEntries(
+      enabledMcpTools({ MODULE_ANALISIS: "true" })
+        .filter((tool) => tool.module === "analisis")
+        .map((tool) => [tool.name, tool.scope]),
+    );
+    expect(scopes).toEqual({
+      get_variation_attribution: "lino:read",
+      get_performance_metrics: "lino:read",
+      list_credit_scores: "lino:read",
+      upsert_credit_score: "lino:write",
+      delete_credit_score: "lino:write",
+    });
   });
 });

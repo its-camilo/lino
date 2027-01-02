@@ -1075,3 +1075,92 @@ export type AssistantToolStatus = z.infer<typeof AssistantToolStatusSchema>;
 export type AssistantToolEvent = z.infer<typeof AssistantToolEventSchema>;
 export type AssistantMessageDto = z.infer<typeof AssistantMessageDtoSchema>;
 export type AssistantThreadDetailDto = z.infer<typeof AssistantThreadDetailDtoSchema>;
+
+// ---------- Puntaje crediticio (orientativo) ----------
+
+// Puntaje que la persona registra a mano. Por defecto es el de Bancolombia. No es el de Datacrédito.
+export const CREDIT_SCORE_DEFAULT_SOURCE = "Bancolombia";
+
+// Hoy en America/Bogota como YYYY-MM-DD. Intl conoce la zona horaria sin dependencias extra.
+export function todayInBogotaIso(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Bogota",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+}
+
+const CreditScoreValueSchema = z.number().int().nonnegative().max(2147483647, "Puntaje demasiado alto");
+const CreditScoreDateSchema = DateOnlySchema.refine((date) => date <= todayInBogotaIso(), "La fecha no puede ser futura");
+const CreditScoreSourceSchema = z.string().trim().min(1).max(80);
+
+// Campos que una escritura puede cambiar. En una edición, cada uno es opcional.
+const CreditScoreFields = {
+  score: CreditScoreValueSchema.optional(),
+  recordedOn: CreditScoreDateSchema.optional(),
+  source: CreditScoreSourceSchema.optional(),
+};
+
+export const CreditScoreDtoSchema = z.object({
+  id: IdSchema,
+  score: z.number().int().nonnegative(),
+  recordedOn: DateOnlySchema,
+  source: z.string(),
+  createdAt: DateTimeSchema,
+  updatedAt: DateTimeSchema,
+});
+
+// Historial en orden cronológico. current es la entrada más reciente y previous la anterior a ella.
+export const CreditScoreSummaryDtoSchema = z.object({
+  entries: z.array(CreditScoreDtoSchema),
+  current: CreditScoreDtoSchema.nullable(),
+  previous: CreditScoreDtoSchema.nullable(),
+  change: z.number().int().nullable(),
+});
+
+export const CreateCreditScoreInputSchema = z.strictObject({
+  score: CreditScoreValueSchema,
+  recordedOn: CreditScoreDateSchema,
+  source: CreditScoreSourceSchema.optional(),
+  idempotencyKey: IdempotencyKeySchema,
+});
+
+// Edición de una entrada existente: al menos un campo debe cambiar.
+export const UpdateCreditScoreInputSchema = z
+  .strictObject({ ...CreditScoreFields, idempotencyKey: IdempotencyKeySchema })
+  .refine((input) => input.score !== undefined || input.recordedOn !== undefined || input.source !== undefined, {
+    message: "Indica al menos un campo para cambiar",
+  });
+
+export const DeleteCreditScoreInputSchema = z.strictObject({ idempotencyKey: IdempotencyKeySchema });
+
+// Herramienta MCP: sin id crea (exige score y recordedOn); con id actualiza los campos enviados.
+export const UpsertCreditScoreMcpInputSchema = z
+  .strictObject({ id: IdSchema.optional(), ...CreditScoreFields, idempotencyKey: IdempotencyKeySchema })
+  .superRefine((input, ctx) => {
+    if (input.id === undefined) {
+      for (const field of ["score", "recordedOn"] as const) {
+        if (input[field] === undefined) {
+          ctx.addIssue({ code: "custom", message: "Al crear un puntaje este campo es obligatorio", path: [field] });
+        }
+      }
+      return;
+    }
+    if (input.score === undefined && input.recordedOn === undefined && input.source === undefined) {
+      ctx.addIssue({ code: "custom", message: "Indica al menos un campo para cambiar", path: ["score"] });
+    }
+  });
+
+export const DeleteCreditScoreMcpInputSchema = z.strictObject({
+  id: IdSchema,
+  idempotencyKey: IdempotencyKeySchema,
+});
+
+export type CreditScoreDto = z.infer<typeof CreditScoreDtoSchema>;
+export type CreditScoreSummaryDto = z.infer<typeof CreditScoreSummaryDtoSchema>;
+export type CreateCreditScoreInput = z.infer<typeof CreateCreditScoreInputSchema>;
+export type UpdateCreditScoreInput = z.infer<typeof UpdateCreditScoreInputSchema>;
+export type DeleteCreditScoreInput = z.infer<typeof DeleteCreditScoreInputSchema>;
+export type UpsertCreditScoreMcpInput = z.infer<typeof UpsertCreditScoreMcpInputSchema>;
+export type DeleteCreditScoreMcpInput = z.infer<typeof DeleteCreditScoreMcpInputSchema>;

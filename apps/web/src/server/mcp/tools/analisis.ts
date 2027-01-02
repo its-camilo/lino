@@ -1,7 +1,14 @@
-import { AnalysisQuerySchema } from "@lino/contracts";
+import {
+  AnalysisQuerySchema,
+  DeleteCreditScoreMcpInputSchema,
+  UpsertCreditScoreMcpInputSchema,
+  z,
+} from "@lino/contracts";
 import { buildAnalysis } from "../../analysis";
+import { deleteCreditScore, listCreditScores, upsertCreditScore } from "../../credit-scores";
 import { getNativeCurrency } from "../../settings";
-import type { McpReadTool, McpTool } from "../types";
+import type { McpReadTool, McpTool, McpWriteTool } from "../types";
+import { summarizeCreditScoreDelete, summarizeCreditScoreUpsert } from "../summaries";
 
 const getVariationAttribution: McpReadTool<typeof AnalysisQuerySchema> = {
   name: "get_variation_attribution",
@@ -49,4 +56,43 @@ const getPerformanceMetrics: McpReadTool<typeof AnalysisQuerySchema> = {
   },
 };
 
-export const analysisTools: readonly McpTool[] = [getVariationAttribution, getPerformanceMetrics];
+const ListCreditScoresInput = z.strictObject({});
+
+const listCreditScoresTool: McpReadTool<typeof ListCreditScoresInput> = {
+  name: "list_credit_scores",
+  module: "analisis",
+  scope: "lino:read",
+  description:
+    "Historial del puntaje crediticio orientativo (Bancolombia, registrado a mano). Devuelve las entradas en orden cronológico, la actual, la anterior y el cambio. No es el puntaje de Datacrédito.",
+  inputSchema: ListCreditScoresInput,
+  execute: ({ tx, userId }) => listCreditScores(tx, userId),
+};
+
+const upsertCreditScoreTool: McpWriteTool<typeof UpsertCreditScoreMcpInputSchema> = {
+  name: "upsert_credit_score",
+  module: "analisis",
+  scope: "lino:write",
+  description:
+    "Registra un puntaje crediticio con su fecha (YYYY-MM-DD, nunca futura, día de Bogotá) o edita uno existente si llega id. Sin id exige score y recordedOn; source es opcional (por defecto Bancolombia).",
+  inputSchema: UpsertCreditScoreMcpInputSchema,
+  summarize: (input) => summarizeCreditScoreUpsert(input),
+  execute: ({ tx, userId, actor }, input) => upsertCreditScore(tx, userId, input, actor),
+};
+
+const deleteCreditScoreTool: McpWriteTool<typeof DeleteCreditScoreMcpInputSchema> = {
+  name: "delete_credit_score",
+  module: "analisis",
+  scope: "lino:write",
+  description: "Borra un registro de puntaje crediticio por id.",
+  inputSchema: DeleteCreditScoreMcpInputSchema,
+  summarize: (input) => summarizeCreditScoreDelete(input),
+  execute: ({ tx, userId, actor }, input) => deleteCreditScore(tx, userId, input, actor),
+};
+
+export const analysisTools: readonly McpTool[] = [
+  getVariationAttribution,
+  getPerformanceMetrics,
+  listCreditScoresTool,
+  upsertCreditScoreTool,
+  deleteCreditScoreTool,
+];
