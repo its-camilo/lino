@@ -1,0 +1,34 @@
+{
+  "status": {
+    "provider": "ibkr",
+    "configured": true,
+    "keyHint": "…x7Q2",
+    "status": "ok",
+    "lastSyncAt": "2026-12-30T11:00:00.000Z",
+    "lastError": null,
+    "expiresAt": "2027-03-01",
+    "expiresSoon": false
+  },
+  "syncResult": {
+    "provider": "ibkr",
+    "accounts": 1,
+    "holdings": 1,
+    "archivedAccounts": 0,
+    "warnings": ["Sin datos de NAV para una cuenta."],
+    "syncedAt": "2026-12-30T11:00:00.000Z",
+    "preview": {
+      "provider": "ibkr",
+      "warnings": [],
+      "accounts": [
+        {
+          "name": "Portafolio demo",
+          "currency": "USD",
+          "ownBalance": "1500.0000",
+          "holdings": [
+            { "assetSymbol": "VTI", "quantity": "10.0000", "currency": "USD", "valueLocal": "2500.0000" }
+          ]
+        }
+      ]
+    }
+  }
+}

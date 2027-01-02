@@ -1,0 +1,17 @@
+{
+  "proposal": {
+    "id": "2b26d3cd-2b2a-4c80-a9c3-50363be65645",
+    "actorType": "mcp_client",
+    "actorLabel": "Cliente MCP demo",
+    "toolName": "create_transaction",
+    "inputJson": { "type": "expense", "amount": "50000" },
+    "summary": "Registrar gasto de 50.000 COP",
+    "status": "approved",
+    "auditLogId": "2345c260-ce05-481d-9307-766f9d85ed4b",
+    "createdAt": "2026-12-30T15:00:00.000Z",
+    "decidedAt": "2026-12-30T15:02:00.000Z"
+  },
+  "result": { "id": "47422b44-8b64-47b8-b199-d5bf53a0c5c1", "type": "expense" },
+  "replayed": false,
+  "auditLogId": "3d116906-a3cc-4f57-bb90-9bed99dea1ef"
+}

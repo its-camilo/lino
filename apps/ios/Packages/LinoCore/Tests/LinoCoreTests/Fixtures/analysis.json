@@ -1,0 +1,124 @@
+{
+  "period": {
+    "key": "1M",
+    "start": "2026-12-01",
+    "end": "2026-12-31",
+    "baseDate": "2026-12-01",
+    "endDate": "2026-12-31",
+    "live": true
+  },
+  "nativeCurrency": "COP",
+  "status": "ready",
+  "message": null,
+  "startValue": "-2950000.0000",
+  "endValue": "-2900000.0000",
+  "change": "50000.0000",
+  "changePct": "1.69",
+  "text": "Tu patrimonio subió 50.000 COP en el periodo.",
+  "components": [
+    { "label": "Banco demo", "amount": "50000.0000", "points": "1.69" },
+    { "label": "Efecto cambiario", "amount": "0.0000", "points": "0.00" },
+    { "label": "Flujos externos", "amount": "0.0000", "points": null }
+  ],
+  "attribution": {
+    "nodes": [
+      {
+        "id": "fc9b7a88-7005-4cdf-9e75-9cb0c6ab43e0",
+        "name": "Banco demo",
+        "performance": "50000.0000",
+        "transfers": "0.0000",
+        "amount": "50000.0000",
+        "subtreeAmount": "50000.0000",
+        "points": "1.69",
+        "assets": [
+          { "label": "Cajita demo", "amount": "50000.0000", "quantityEffect": null, "priceEffect": null }
+        ],
+        "assetsNote": "Efectivo y cajitas no tienen efecto cambiario.",
+        "children": []
+      }
+    ],
+    "externalFlow": "0.0000",
+    "fxEffect": "0.0000",
+    "residual": "0.0000"
+  },
+  "metrics": {
+    "days": 30,
+    "absoluteChange": "50000.0000",
+    "twrPct": "1.69",
+    "maxDrawdownPct": "-1.20",
+    "currentDrawdownPct": "0.00",
+    "cagrPct": "20.55",
+    "projection": {
+      "basis": "cagr",
+      "ratePct": "20.55",
+      "projectedNetWorth": "-2800000.0000",
+      "yieldGain": "21000.0000"
+    },
+    "skippedDays": 0
+  },
+  "risk": {
+    "riskFree": {
+      "origin": "none",
+      "annualPct": null,
+      "asOf": null,
+      "source": null,
+      "reason": "Sin tasa verificada para Sharpe y Sortino."
+    },
+    "total": {
+      "returnDays": 30,
+      "sampleDays": 29,
+      "skippedDays": 0,
+      "twr": { "status": "ok", "value": "1.69" },
+      "cagr": { "status": "ok", "value": "20.55" },
+      "volatility": { "status": "insufficient", "required": 30, "available": 29 },
+      "sharpe": { "status": "na", "reason": "Sin tasa libre de riesgo verificada." },
+      "sortino": { "status": "na", "reason": "Sin tasa libre de riesgo verificada." },
+      "maxDrawdown": {
+        "status": "ok",
+        "value": {
+          "pct": "-1.20",
+          "currentPct": "0.00",
+          "peakDate": "2026-12-10",
+          "recoveryDate": "2026-12-15",
+          "ongoing": false,
+          "durationDays": 5
+        }
+      },
+      "calmar": { "status": "insufficient", "required": 60, "available": 30 },
+      "bestDay": { "status": "ok", "value": { "pct": "0.90", "date": "2026-12-18" } },
+      "worstDay": { "status": "ok", "value": { "pct": "-0.80", "date": "2026-12-11" } },
+      "positiveDays": { "status": "ok", "value": "60.00" }
+    },
+    "accounts": [
+      {
+        "id": "c72633d8-76d7-4b2f-a880-bf3724be9d4f",
+        "name": "Cajita demo",
+        "indicators": {
+          "returnDays": 0,
+          "sampleDays": 0,
+          "skippedDays": 30,
+          "twr": { "status": "na", "reason": "Sin capital al inicio del periodo." },
+          "cagr": { "status": "na", "reason": "Sin capital al inicio del periodo." },
+          "volatility": { "status": "insufficient", "required": 30, "available": 0 },
+          "sharpe": { "status": "na", "reason": "Sin tasa libre de riesgo verificada." },
+          "sortino": { "status": "na", "reason": "Sin tasa libre de riesgo verificada." },
+          "maxDrawdown": { "status": "na", "reason": "Sin capital al inicio del periodo." },
+          "calmar": { "status": "na", "reason": "Sin capital al inicio del periodo." },
+          "bestDay": { "status": "na", "reason": "Sin días con retorno." },
+          "worstDay": { "status": "na", "reason": "Sin días con retorno." },
+          "positiveDays": { "status": "na", "reason": "Sin días con retorno." }
+        }
+      }
+    ]
+  },
+  "forecast": {
+    "trend": "estable",
+    "monthlyChangePct": "0.40",
+    "projectedNetWorth": "-2888000.0000",
+    "yieldGrowth": { "balance": "200000.0000", "gain": "1750.0000" }
+  },
+  "series": [
+    { "date": "2026-12-01", "grossBalance": "2200000.0000", "netWorth": "-2950000.0000", "buyingPower": "3050000.0000" },
+    { "date": "2026-12-31", "grossBalance": "2250000.0000", "netWorth": "-2900000.0000", "buyingPower": "3100000.0000" }
+  ]
+}

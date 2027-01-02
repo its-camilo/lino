@@ -1,0 +1,50 @@
+# Proyecto de Xcode generado con XcodeGen: `xcodegen generate` en apps/ios.
+# El equipo de firma lo configura Camilo en su Mac. El repo no guarda identidades de firma.
+name: Lino
+
+options:
+  deploymentTarget:
+    iOS: "26.0"
+  xcodeVersion: "26.0"
+
+packages:
+  LinoCore:
+    path: Packages/LinoCore
+
+targets:
+  Lino:
+    type: application
+    platform: iOS
+    sources:
+      - path: Lino
+        excludes:
+          - Info.plist
+      # Única fuente de colores de marca: el generador del monorepo escribe este archivo.
+      - path: ../../packages/design-tokens/generated/LinoTokens.swift
+    dependencies:
+      - package: LinoCore
+    info:
+      path: Lino/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.itscamilo.lino
+        CODE_SIGN_STYLE: Automatic
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+
+schemes:
+  Lino:
+    build:
+      targets:
+        Lino: all
+    run:
+      config: Debug
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release
