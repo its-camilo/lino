@@ -104,6 +104,11 @@ export function summarizeTransactionUpdate(input: {
   return `Editar movimiento ${shortId(input.id)}${changes.length ? `: ${changes.join(", ")}` : ""}`;
 }
 
+export function summarizeReorder(input: { parentId: string | null; accountIds: string[] }): string {
+  const level = input.parentId === null ? "en las raíces" : `bajo la cuenta ${shortId(input.parentId)}`;
+  return `Reordenar ${input.accountIds.length} cuentas ${level}`;
+}
+
 export function summarizeRevert(input: { auditId: string }): string {
   return `Revertir la entrada de bitácora ${shortId(input.auditId)}`;
 }

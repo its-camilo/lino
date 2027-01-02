@@ -151,6 +151,17 @@ export const ArchiveAccountInputSchema = z.strictObject({
   idempotencyKey: IdempotencyKeySchema,
 });
 
+// Orden de un nivel: parentId null es el nivel de las raíces. accountIds lista todas las cuentas activas
+// de ese nivel, en el orden nuevo. El servidor rechaza listas incompletas, repetidas o ajenas.
+export const ReorderAccountsInputSchema = z.strictObject({
+  parentId: IdSchema.nullable(),
+  accountIds: z
+    .array(IdSchema)
+    .max(500)
+    .refine((ids) => new Set(ids).size === ids.length, "Una cuenta aparece más de una vez"),
+  idempotencyKey: IdempotencyKeySchema,
+});
+
 // ---------- Movimientos ----------
 
 export const TransactionTypeSchema = z.enum([
@@ -818,6 +829,7 @@ export type UserSettings = z.infer<typeof UserSettingsSchema>;
 export type UpdateUserSettingsInput = z.infer<typeof UpdateUserSettingsInputSchema>;
 export type OverviewQuery = z.infer<typeof OverviewQuerySchema>;
 export type ArchiveAccountInput = z.infer<typeof ArchiveAccountInputSchema>;
+export type ReorderAccountsInput = z.infer<typeof ReorderAccountsInputSchema>;
 export type TransactionsQuery = z.infer<typeof TransactionsQuerySchema>;
 export type NativeCurrency = z.infer<typeof NativeCurrencySchema>;
 export type McpScope = z.infer<typeof McpScopeSchema>;

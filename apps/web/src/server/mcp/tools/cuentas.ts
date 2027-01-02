@@ -1,6 +1,7 @@
 import {
   CreateTransactionInputSchema,
   ListTransactionsFilterSchema,
+  ReorderAccountsInputSchema,
   UpdateCardDebtInputSchema,
   UpdateManualBalanceInputSchema,
   UpdateTransactionInputSchema,
@@ -9,7 +10,15 @@ import {
   z,
 } from "@lino/contracts";
 import { bogotaDate } from "@lino/core";
-import { buildAccountsResponse, listActiveAccounts, updateCardDebt, updateManualBalance, upsertAccountMcp, upsertCdtMcp } from "../../accounts";
+import {
+  buildAccountsResponse,
+  listActiveAccounts,
+  reorderAccounts,
+  updateCardDebt,
+  updateManualBalance,
+  upsertAccountMcp,
+  upsertCdtMcp,
+} from "../../accounts";
 import { loadFxRates } from "../../fx";
 import { createTransaction, listTransactionsFiltered, updateTransaction } from "../../transactions";
 import { getNativeCurrency } from "../../settings";
@@ -19,6 +28,7 @@ import {
   summarizeCardDebt,
   summarizeCdtUpsert,
   summarizeManualBalance,
+  summarizeReorder,
   summarizeTransaction,
   summarizeTransactionUpdate,
 } from "../summaries";
@@ -55,6 +65,18 @@ const upsertAccount: McpWriteTool<typeof UpsertAccountMcpInputSchema> = {
   inputSchema: UpsertAccountMcpInputSchema,
   summarize: (input) => summarizeAccountUpsert(input),
   execute: ({ tx, userId, actor }, input) => upsertAccountMcp(tx, userId, input, actor),
+};
+
+// Funciona también con cuentas sincronizadas: el orden lo decide el usuario, no la integración.
+const reorderAccountsTool: McpWriteTool<typeof ReorderAccountsInputSchema> = {
+  name: "reorder_accounts",
+  module: "cuentas",
+  scope: "lino:write",
+  description:
+    "Fija el orden de las cuentas de un nivel. parentId es la cuenta padre (null para las raíces). accountIds debe traer todas las cuentas activas de ese nivel, una vez cada una, en el orden nuevo. Sirve para cuentas sincronizadas.",
+  inputSchema: ReorderAccountsInputSchema,
+  summarize: (input) => summarizeReorder(input),
+  execute: ({ tx, userId, actor }, input) => reorderAccounts(tx, userId, input, actor),
 };
 
 const upsertCdt: McpWriteTool<typeof UpsertCdtMcpInputSchema> = {
@@ -115,6 +137,7 @@ export const cuentasTools: readonly McpTool[] = [
   upsertCdt,
   updateBalance,
   updateCard,
+  reorderAccountsTool,
   createTransactionTool,
   updateTransactionTool,
 ];

@@ -40,7 +40,7 @@ import {
   dailySnapshots,
   type DbTransaction,
 } from "@lino/db";
-import { buildAccountsResponse, listActiveAccounts } from "./accounts";
+import { ACCOUNT_ORDER, buildAccountsResponse, listActiveAccounts } from "./accounts";
 import { buildVariationText, groupComponents } from "./analysis-text";
 import { sumDecimals } from "./accrual";
 import { loadFxRates } from "./fx";
@@ -344,7 +344,7 @@ export async function buildAnalysis(
   }
 
   // Valores propios por nodo en los dos extremos.
-  const accountRows = await tx.select().from(accounts).where(eq(accounts.userId, userId));
+  const accountRows = await tx.select().from(accounts).where(eq(accounts.userId, userId)).orderBy(...ACCOUNT_ORDER);
   const meta = new Map(
     accountRows.map((row) => [row.id, { name: row.name, parentId: row.parentId, currency: row.currency }]),
   );
@@ -408,7 +408,11 @@ export async function buildAnalysis(
 
   const ratesAtBase = await loadFxRates(tx, baseDate);
 
-  const ids = new Set<string>([...baseSides.keys(), ...endSides.keys(), ...flows.keys()]);
+  // Los nodos siguen el orden de las cuentas: el árbol de variación muestra el orden que eligió la persona usuaria.
+  const rank = new Map(accountRows.map((row, index) => [row.id, index]));
+  const ids = [...new Set<string>([...baseSides.keys(), ...endSides.keys(), ...flows.keys()])].sort(
+    (a, b) => (rank.get(a) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b) ?? Number.MAX_SAFE_INTEGER),
+  );
   const nodes: AttributionNodeInput[] = [];
   for (const id of ids) {
     const info = meta.get(id);

@@ -141,10 +141,13 @@ export const accounts = pgTable(
     annualRateEa: numeric("annual_rate_ea", { precision: 10, scale: 6 }),
     // Último día civil de Bogotá acumulado en el saldo propio.
     lastAccruedOn: date("last_accrued_on", { mode: "string" }),
+    // Posición entre las hermanas del mismo padre (raíces incluidas). Lo asigna el trigger accounts_sort_order al entrar a un nivel.
+    sortOrder: integer("sort_order").default(0).notNull(),
     ...timestamps,
   },
   (t) => [
     index("accounts_user_parent_idx").on(t.userId, t.parentId),
+    index("accounts_user_parent_order_idx").on(t.userId, t.parentId, t.sortOrder, t.createdAt),
     index("accounts_sync_ref_idx").on(t.userId, t.syncSource, t.externalRef),
     check(
       "accounts_annual_rate_check",
