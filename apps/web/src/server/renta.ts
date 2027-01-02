@@ -54,6 +54,7 @@ import {
   withUserContext,
 } from "@lino/db";
 import { type AuditActor, idempotentWrite, recordAuditFact, type WriteResult } from "./audit";
+import { ACCOUNT_ORDER } from "./accounts";
 import { ApiError } from "./errors";
 import { updateTransaction } from "./transactions";
 
@@ -305,7 +306,7 @@ export async function buildRentaContext(
   const yearEnd = `${year}-12-31`;
   const inProgress = today <= yearEnd;
 
-  const accountRows = await tx.select().from(accounts).where(eq(accounts.userId, userId));
+  const accountRows = await tx.select().from(accounts).where(eq(accounts.userId, userId)).orderBy(...ACCOUNT_ORDER);
   const wealth = await wealthAt(tx, userId, accountRows, yearEnd, today, inProgress);
   const previous = await wealthAt(tx, userId, accountRows, `${year - 1}-12-31`, today, false);
   const { taxTransactions, movements } = await loadYearMovements(tx, userId, year, accountRows);

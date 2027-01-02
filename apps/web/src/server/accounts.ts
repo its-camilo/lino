@@ -1,10 +1,11 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
   type Account,
   type AccountKind,
   type CdtDetail,
   type CreateAccountInput,
   type CurrencyCode,
+  type ReorderAccountsInput,
   type UpdateAccountInput,
   type UpdateCardDebtInput,
   type UpdateManualBalanceInput,
@@ -34,6 +35,10 @@ type CdtRow = typeof cdts.$inferSelect;
 
 // Pasivos: su saldo es la deuda y resta en el neto. Su cupo suma al poder de compra.
 const LIABILITY_KINDS: ReadonlySet<AccountKind> = new Set<AccountKind>(["credit_card", "loan"]);
+
+// Orden de presentación de cuentas: posición entre hermanas, luego creación y, al final, id.
+// Toda lista de cuentas que ve la persona usuaria debe usar este orden.
+export const ACCOUNT_ORDER = [asc(accounts.sortOrder), asc(accounts.createdAt), asc(accounts.id)] as const;
 
 // Estado previo completo de una cuenta y de su detalle CDT. Solo tiene campos mutables
 // (sin id, usuario ni fecha de creación), así que restaurarlo deja la fila como estaba.
@@ -187,7 +192,7 @@ export async function listActiveAccounts(tx: DbTransaction, userId: string): Pro
     .select()
     .from(accounts)
     .where(and(eq(accounts.userId, userId), isNull(accounts.archivedAt)))
-    .orderBy(accounts.createdAt);
+    .orderBy(...ACCOUNT_ORDER);
   const cdtRows = await tx.select().from(cdts).where(eq(cdts.userId, userId));
   return { rows, cdtById: new Map(cdtRows.map((cdt) => [cdt.accountId, cdt])) };
 }
@@ -596,4 +601,119 @@ export function updateCardDebt(
       return { result: await loadAccountDto(tx, input.accountId), entityId: input.accountId, before };
     },
   );
+}
+
+// ---------- Orden de cuentas ----------
+
+// Posición previa de cada cuenta de un nivel. Con esto la reversión devuelve el orden tal como estaba.
+export interface ReorderSnapshot {
+  parentId: string | null;
+  sortOrders: { id: string; sortOrder: number }[];
+}
+
+// Lo que quedó tras reordenar: el nivel y la lista en su nuevo orden.
+export interface ReorderResult {
+  parentId: string | null;
+  accountIds: string[];
+}
+
+// Entidad de la bitácora para las reordenaciones de las raíces (no hay un id de cuenta que lo identifique).
+const ROOT_ORDER_ENTITY_ID = "root";
+
+// Candado por usuario de las posiciones. Lo toman las reordenaciones y las reversiones.
+// Las altas y los cambios de padre toman el mismo candado en el trigger accounts_sort_order (migración 0011).
+async function lockAccountOrder(tx: DbTransaction, userId: string): Promise<void> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`lino_account_order:${userId}`}, 0))`);
+}
+
+function siblingsOf(userId: string, parentId: string | null) {
+  return and(
+    eq(accounts.userId, userId),
+    parentId === null ? isNull(accounts.parentId) : eq(accounts.parentId, parentId),
+    isNull(accounts.archivedAt),
+  );
+}
+
+// Fija el orden de las cuentas activas de un nivel. Las sincronizadas también se reordenan: su orden es del usuario.
+async function reorderRecord(tx: DbTransaction, userId: string, input: ReorderAccountsInput): Promise<WriteOutcome<ReorderResult>> {
+  const { parentId } = input;
+  if (parentId !== null) {
+    const parent = await findRow(tx, parentId);
+    if (!parent || parent.userId !== userId || parent.archivedAt) {
+      throw new ApiError(422, "La cuenta padre no existe o está archivada");
+    }
+  }
+
+  // Las filas se bloquean antes que el candado de usuario, en orden de id, como el resto de escrituras.
+  const siblings = await tx
+    .select({ id: accounts.id, sortOrder: accounts.sortOrder })
+    .from(accounts)
+    .where(siblingsOf(userId, parentId))
+    .orderBy(accounts.id)
+    .for("update");
+  const current = new Map(siblings.map((row) => [row.id, row.sortOrder]));
+
+  // Debe venir exactamente el conjunto de cuentas activas del nivel. Una cuenta ajena no aparece aquí y también se rechaza.
+  const ids = input.accountIds;
+  const complete = ids.length === current.size && new Set(ids).size === ids.length && ids.every((id) => current.has(id));
+  if (!complete) {
+    throw new ApiError(422, "La lista debe tener exactamente las cuentas activas de ese nivel, una sola vez cada una");
+  }
+
+  await lockAccountOrder(tx, userId);
+  const before: ReorderSnapshot = {
+    parentId,
+    sortOrders: ids.map((id) => ({ id, sortOrder: current.get(id) ?? 0 })),
+  };
+  for (const [position, id] of ids.entries()) {
+    if (current.get(id) !== position) {
+      await tx.update(accounts).set({ sortOrder: position }).where(eq(accounts.id, id));
+    }
+  }
+
+  return {
+    result: { parentId, accountIds: ids },
+    entityId: parentId ?? ROOT_ORDER_ENTITY_ID,
+    before,
+  };
+}
+
+export function reorderAccounts(tx: DbTransaction, userId: string, input: ReorderAccountsInput, actor?: AuditActor) {
+  return idempotentWrite(
+    tx,
+    { ...actor, userId, toolName: "accounts.reorder", entityType: "account", idempotencyKey: input.idempotencyKey },
+    () => reorderRecord(tx, userId, input),
+  );
+}
+
+// Devuelve el orden previo de una reordenación. Solo procede si el nivel y las posiciones siguen como
+// quedaron al reordenar. Si hubo un cambio posterior, falla y no toca nada: así no se pisa un orden más reciente.
+export async function restoreAccountOrder(
+  tx: DbTransaction,
+  userId: string,
+  before: ReorderSnapshot,
+  after: ReorderResult,
+): Promise<void> {
+  const ids = before.sortOrders.map((entry) => entry.id);
+  if (ids.length === 0) return;
+
+  const rows = await tx
+    .select({ id: accounts.id, parentId: accounts.parentId, sortOrder: accounts.sortOrder })
+    .from(accounts)
+    .where(and(eq(accounts.userId, userId), inArray(accounts.id, ids)))
+    .orderBy(accounts.id)
+    .for("update");
+  if (rows.length !== ids.length) throw new ApiError(409, "Una cuenta de esta reordenación ya no existe");
+
+  const afterPosition = new Map(after.accountIds.map((id, position) => [id, position]));
+  for (const row of rows) {
+    if (row.parentId !== before.parentId || row.sortOrder !== afterPosition.get(row.id)) {
+      throw new ApiError(409, "El orden cambió después de esta reordenación. Revierte primero los cambios más recientes.");
+    }
+  }
+
+  await lockAccountOrder(tx, userId);
+  for (const entry of before.sortOrders) {
+    await tx.update(accounts).set({ sortOrder: entry.sortOrder }).where(eq(accounts.id, entry.id));
+  }
 }

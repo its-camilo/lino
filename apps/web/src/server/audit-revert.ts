@@ -3,7 +3,7 @@ import type { UserSettings } from "@lino/contracts";
 import { add, dec, type Dec, toFixed } from "@lino/core";
 import { accounts, auditLogs, cdts, type DbTransaction, transactions, userSettings } from "@lino/db";
 import { type AuditActor, idempotentWrite } from "./audit";
-import { type AccountSnapshot, restoreAccountSnapshot } from "./accounts";
+import { type AccountSnapshot, type ReorderResult, type ReorderSnapshot, restoreAccountOrder, restoreAccountSnapshot } from "./accounts";
 import { ACCRUAL_TOOL, type AccrualSnapshot, sameAccrualState } from "./accrual";
 import { ApiError } from "./errors";
 import type { BalanceSnapshot, TransactionSnapshot } from "./transactions";
@@ -194,6 +194,13 @@ async function applyRevert(tx: DbTransaction, userId: string, entry: AuditRow): 
         })
         .where(eq(transactions.id, id));
       await restoreBalances(tx, userId, balances, entry.createdAt);
+      return;
+    }
+    case "accounts.reorder": {
+      // El orden anterior vuelve solo si el nivel sigue como quedó al reordenar (ver restoreAccountOrder).
+      const after = (entry.afterJson as { result?: ReorderResult } | null)?.result;
+      if (!after) throw new ApiError(409, "La entrada de bitácora no tiene el orden guardado");
+      await restoreAccountOrder(tx, userId, before as ReorderSnapshot, after);
       return;
     }
     case "settings.update": {

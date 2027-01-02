@@ -24,7 +24,7 @@ import {
   withUserContext,
 } from "@lino/db";
 import { type AuditActor, findPriorWrite, idempotentWrite, recordAuditFact, replayWrite, type WriteContext, type WriteOutcome, type WriteResult } from "../audit";
-import { toMoney } from "../accounts";
+import { ACCOUNT_ORDER, toMoney } from "../accounts";
 import { ApiError } from "../errors";
 import { loadFxRates } from "../fx";
 import { decryptJson, encryptJson } from "../crypto-box";
@@ -605,7 +605,8 @@ export async function listSyncedAccounts(db: Db, userId: string, provider: Integ
           isNotNull(accounts.parentId),
           isNull(accounts.archivedAt),
         ),
-      ),
+      )
+      .orderBy(...ACCOUNT_ORDER),
   );
   return rows.map(accountDto);
 }
@@ -664,8 +665,10 @@ export async function listHoldingsByAccount(tx: DbTransaction, userId: string) {
     .select({ holding: accountHoldings, account: accounts })
     .from(accountHoldings)
     .innerJoin(accounts, eq(accounts.id, accountHoldings.accountId))
-    .where(and(eq(accountHoldings.userId, userId), eq(accounts.userId, userId), isNull(accounts.archivedAt)));
+    .where(and(eq(accountHoldings.userId, userId), eq(accounts.userId, userId), isNull(accounts.archivedAt)))
+    .orderBy(...ACCOUNT_ORDER);
 
+  // El Map conserva el orden de primera aparición, así que las cuentas salen en ACCOUNT_ORDER.
   const groups = new Map<string, { id: string; name: string; currency: string; source: string; externalRef: string | null; holdings: HoldingDto[] }>();
   for (const { holding, account } of rows) {
     const group = groups.get(account.id) ?? {

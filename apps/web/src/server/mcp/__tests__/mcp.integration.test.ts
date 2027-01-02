@@ -341,6 +341,31 @@ describe.skipIf(!DATABASE_URL)("MCP de Lino contra Postgres", () => {
       expect(await balanceOf(accountId)).toBe("1000.5000");
     });
 
+    it("reorder_accounts: reordena las raíces por MCP, list_accounts lo refleja y revertir devuelve el orden", async () => {
+      const owner = await newUser(false);
+      const first = await seedCashAccount(owner, "Primera", "1");
+      const second = await seedCashAccount(owner, "Segunda", "1");
+      const token = await tokenFor(owner, ["lino:write"]);
+
+      const moved = await writeOutcome(token, "reorder_accounts", {
+        parentId: null,
+        accountIds: [second, first],
+        idempotencyKey: `ord-${randomUUID()}`,
+      });
+      expect(moved.status).toBe("applied");
+
+      const listed = await callTool(token, "list_accounts", {});
+      const roots = (JSON.parse(listed.text) as { roots: { name: string }[] }).roots.map((root) => root.name);
+      expect(roots).toEqual(["Segunda", "Primera"]);
+
+      await asUser(owner, (tx) => revertAuditEntry(tx, owner, auditIdOf(moved), `rev-${randomUUID()}`));
+      const restored = await callTool(token, "list_accounts", {});
+      expect((JSON.parse(restored.text) as { roots: { name: string }[] }).roots.map((root) => root.name)).toEqual([
+        "Primera",
+        "Segunda",
+      ]);
+    });
+
     it("upsert_account: revertir una creación borra la cuenta; revertir una edición restaura el nombre", async () => {
       const owner = await newUser(false);
       const token = await tokenFor(owner, ["lino:write"]);

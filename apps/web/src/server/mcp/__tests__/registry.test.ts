@@ -6,7 +6,7 @@ const names = (env: Record<string, string | undefined>) => enabledMcpTools(env).
 describe("registro modular de herramientas MCP", () => {
   it("con los módulos por defecto expone las herramientas de inicio, cuentas y perfil", () => {
     const exposed = names({});
-    expect(exposed).toEqual(expect.arrayContaining(["get_net_worth", "list_accounts", "upsert_account", "list_audit_logs"]));
+    expect(exposed).toEqual(expect.arrayContaining(["get_net_worth", "list_accounts", "upsert_account", "reorder_accounts", "list_audit_logs"]));
   });
 
   it("un módulo apagado no registra ni expone sus herramientas", () => {

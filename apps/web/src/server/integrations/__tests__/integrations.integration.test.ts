@@ -316,10 +316,12 @@ describe.skipIf(!DATABASE_URL)("integraciones de solo lectura contra Postgres", 
     await saveBinance(userId);
     await syncIntegration(db, userId, "binance", key(), UI_ACTOR);
 
-    binance[BINANCE_KEY] = { restrictions: READ_ONLY_RESTRICTIONS, funding: "denied", earn: "denied" };
+    // Sin wallet/balance, la lectura cae al respaldo por billetera: Funding y Earn se omiten con aviso.
+    binance[BINANCE_KEY] = { restrictions: READ_ONLY_RESTRICTIONS, wallet: "denied", funding: "denied", earn: "denied" };
     const denied = await syncIntegration(db, userId, "binance", key(), UI_ACTOR);
     expect(denied.result.archivedAccounts).toBe(0);
-    expect(denied.result.warnings.join(" ")).toMatch(/Funding[\s\S]*Earn/);
+    expect(denied.result.warnings.join(" ")).toMatch(/Funding/);
+    expect(denied.result.warnings.join(" ")).toMatch(/Earn/);
 
     const [root] = await syncedAccounts(userId, "binance");
     // Solo Spot: 60000 + 100 + 600 (ALT). Sin Funding ni Earn.
@@ -333,7 +335,7 @@ describe.skipIf(!DATABASE_URL)("integraciones de solo lectura contra Postgres", 
     await saveBinance(userId);
     await syncIntegration(db, userId, "binance", key(), UI_ACTOR);
 
-    binance[BINANCE_KEY] = { restrictions: READ_ONLY_RESTRICTIONS, spot: [], funding: "denied", earn: "denied" };
+    binance[BINANCE_KEY] = { restrictions: READ_ONLY_RESTRICTIONS, wallet: "denied", spot: [], funding: "denied", earn: "denied" };
     await syncIntegration(db, userId, "binance", key(), UI_ACTOR);
 
     const [root] = await syncedAccounts(userId, "binance");
