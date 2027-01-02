@@ -109,6 +109,27 @@ export function summarizeReorder(input: { parentId: string | null; accountIds: s
   return `Reordenar ${input.accountIds.length} cuentas ${level}`;
 }
 
+export function summarizeCreditScoreUpsert(input: {
+  id?: string;
+  score?: number;
+  recordedOn?: string;
+  source?: string;
+}): string {
+  const parts = [
+    input.score !== undefined ? `puntaje ${input.score}` : null,
+    input.recordedOn !== undefined ? `fecha ${input.recordedOn}` : null,
+    input.source !== undefined ? `fuente ${input.source}` : null,
+  ].filter(Boolean);
+  if (input.id !== undefined) {
+    return `Editar puntaje crediticio ${shortId(input.id)}${parts.length ? `: ${parts.join(", ")}` : ""}`;
+  }
+  return `Registrar puntaje crediticio ${input.score ?? "?"} del ${input.recordedOn ?? "día sin fecha"}${input.source ? ` (${input.source})` : " (Bancolombia)"}`;
+}
+
+export function summarizeCreditScoreDelete(input: { id: string }): string {
+  return `Borrar puntaje crediticio ${shortId(input.id)}`;
+}
+
 export function summarizeRevert(input: { auditId: string }): string {
   return `Revertir la entrada de bitácora ${shortId(input.auditId)}`;
 }

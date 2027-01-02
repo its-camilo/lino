@@ -3,7 +3,14 @@ import type { AuditActorType, AuditLogDto } from "@lino/contracts";
 import { auditLogs, type DbTransaction } from "@lino/db";
 import { ApiError } from "./errors";
 
-export type AuditEntityType = "account" | "transaction" | "user_settings" | "audit_log" | "integration" | "pending_item";
+export type AuditEntityType =
+  | "account"
+  | "transaction"
+  | "user_settings"
+  | "audit_log"
+  | "integration"
+  | "pending_item"
+  | "credit_score";
 
 // Quién hace la escritura. La UI es el valor por defecto.
 export interface AuditActor {

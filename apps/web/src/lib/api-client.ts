@@ -5,7 +5,11 @@ import type {
   AssistantThreadDto,
   AuditLogDto,
   ClassifyTransactionInput,
+  CreateCreditScoreInput,
   CreateMcpTokenInput,
+  CreditScoreDto,
+  CreditScoreSummaryDto,
+  UpdateCreditScoreInput,
   IntegrationAccountDto,
   IntegrationProvider,
   IntegrationStatusDto,
@@ -195,6 +199,33 @@ export function getAssistantThread(id: string): Promise<AssistantThreadDetailDto
 
 export function deleteAssistantThread(id: string): Promise<{ deleted: true }> {
   return apiRequest<{ deleted: true }>(`/api/assistant/threads/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+// ---------- Puntaje crediticio (orientativo) ----------
+
+export function getCreditScores(): Promise<CreditScoreSummaryDto> {
+  return apiRequest<CreditScoreSummaryDto>("/api/credit-scores");
+}
+
+export function createCreditScore(body: Omit<CreateCreditScoreInput, "idempotencyKey">): Promise<CreditScoreDto> {
+  return apiRequest<CreditScoreDto>("/api/credit-scores", {
+    method: "POST",
+    body: { ...body, idempotencyKey: newIdempotencyKey() },
+  });
+}
+
+export function updateCreditScore(id: string, body: Omit<UpdateCreditScoreInput, "idempotencyKey">): Promise<CreditScoreDto> {
+  return apiRequest<CreditScoreDto>(`/api/credit-scores/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: { ...body, idempotencyKey: newIdempotencyKey() },
+  });
+}
+
+export function deleteCreditScore(id: string): Promise<{ deleted: true; id: string }> {
+  return apiRequest<{ deleted: true; id: string }>(`/api/credit-scores/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    body: { idempotencyKey: newIdempotencyKey() },
+  });
 }
 
 // ---------- Renta (M6) ----------

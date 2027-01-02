@@ -1,17 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Account, Transaction } from "@lino/contracts";
+import { isCreditKind, withoutCreditNodes } from "@lino/core";
 import { apiRequest, errorText, newIdempotencyKey } from "@/lib/api-client";
 import type { AccountsResponse } from "@/lib/dto";
 import { bogotaDay, formatDateOnly } from "@/lib/format";
 import { TYPE_LABELS } from "@/lib/labels";
 import { Money } from "@/shell/money";
 import { AccountForm } from "./account-form";
-import { AccountTree, moveButtonId } from "./account-tree";
+import { type AccountOrderControls, AccountTree, moveButtonId } from "./account-tree";
+import { CreditsSection } from "./credits-section";
 import { TransactionForm } from "./transaction-form";
+import { canMoveInSection, planSectionMove } from "./section-order";
 
 type ModalState = { kind: "account"; account: Account | null } | { kind: "movement" } | null;
+type OrderSection = "activos" | "creditos";
 
 export function CuentasView() {
   const [data, setData] = useState<AccountsResponse | null>(null);
@@ -19,10 +23,10 @@ export function CuentasView() {
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const [modal, setModal] = useState<ModalState>(null);
-  // Modo orden: muestra Subir y Bajar por cuenta.
-  const [ordering, setOrdering] = useState(false);
+  // Cada sección tiene su propio modo orden. Subir y Bajar solo mueven cuentas de esa sección.
+  const [ordering, setOrdering] = useState<Record<OrderSection, boolean>>({ activos: false, creditos: false });
   const [orderPending, setOrderPending] = useState(false);
-  const [orderError, setOrderError] = useState<string | null>(null);
+  const [orderError, setOrderError] = useState<{ section: OrderSection; message: string } | null>(null);
   // Evita dos reordenaciones a la vez. Un ref, no estado, para que el segundo clic se vea al instante.
   const orderInFlight = useRef(false);
   // Cuenta movida, para devolver el foco a su botón después de recargar.
@@ -61,34 +65,33 @@ export function CuentasView() {
     next?.focus();
   }, [data]);
 
-  // Pone la cuenta en su nueva posición entre sus hermanas y guarda el nivel completo.
-  const moveAccount = useCallback(async (parentId: string | null, siblingIds: string[], id: string, direction: -1 | 1) => {
-    const index = siblingIds.indexOf(id);
-    const target = index + direction;
-    if (orderInFlight.current || index < 0 || target < 0 || target >= siblingIds.length) return;
+  // Las reordenaciones usan la lista completa del nivel. planSectionMove cambia solo las posiciones de la sección.
+  const moveAccount = useCallback(
+    async (section: OrderSection, id: string, direction: -1 | 1) => {
+      if (!data || orderInFlight.current) return;
+      const plan = planSectionMove(data.accounts, id, direction);
+      if (!plan) return;
 
-    const accountIds = siblingIds.slice();
-    accountIds.splice(index, 1);
-    accountIds.splice(target, 0, id);
-
-    orderInFlight.current = true;
-    setOrderPending(true);
-    setOrderError(null);
-    focusAfterMove.current = { id, direction };
-    try {
-      await apiRequest("/api/accounts/reorder", {
-        method: "POST",
-        body: { parentId, accountIds, idempotencyKey: newIdempotencyKey() },
-      });
-    } catch (err) {
-      focusAfterMove.current = null;
-      setOrderError(errorText(err));
-    } finally {
-      orderInFlight.current = false;
-      // Recarga siempre: tras un error, la pantalla vuelve a mostrar el orden real.
-      setVersion((v) => v + 1);
-    }
-  }, []);
+      orderInFlight.current = true;
+      setOrderPending(true);
+      setOrderError(null);
+      focusAfterMove.current = { id, direction };
+      try {
+        await apiRequest("/api/accounts/reorder", {
+          method: "POST",
+          body: { ...plan, idempotencyKey: newIdempotencyKey() },
+        });
+      } catch (err) {
+        focusAfterMove.current = null;
+        setOrderError({ section, message: errorText(err) });
+      } finally {
+        orderInFlight.current = false;
+        // Recarga siempre: tras un error, la pantalla vuelve a mostrar el orden real.
+        setVersion((v) => v + 1);
+      }
+    },
+    [data],
+  );
 
   const reload = useCallback(() => {
     setModal(null);
@@ -104,6 +107,9 @@ export function CuentasView() {
     [data],
   );
 
+  // Árbol de activos: sin créditos. Sus subcuentas suben a la posición del crédito y los subtotales no cuentan la deuda.
+  const assetRoots = useMemo(() => (data ? withoutCreditNodes(data.roots) : []), [data]);
+
   if (!data) {
     return (
       <div className="card">
@@ -114,23 +120,41 @@ export function CuentasView() {
 
   const cur = data.nativeCurrency;
   const nameOf = (id: string | null) => (id ? (data.accounts.find((a) => a.id === id)?.name ?? "Cuenta archivada") : null);
+  const assetCount = data.accounts.filter((account) => !isCreditKind(account.kind)).length;
+  const creditCount = data.credits.products.length;
+
+  const assetOrder: AccountOrderControls | undefined = ordering.activos
+    ? {
+        pending: orderPending,
+        canMove: (id, direction) => canMoveInSection(data.accounts, id, direction),
+        onMove: (id, direction) => void moveAccount("activos", id, direction),
+      }
+    : undefined;
+  const creditOrder: AccountOrderControls | undefined = ordering.creditos
+    ? {
+        pending: orderPending,
+        canMove: (id, direction) => canMoveInSection(data.accounts, id, direction),
+        onMove: (id, direction) => void moveAccount("creditos", id, direction),
+      }
+    : undefined;
+
+  const toggleOrdering = (section: OrderSection) => {
+    setOrdering((current) => ({ ...current, [section]: !current[section] }));
+    setOrderError(null);
+  };
+
+  const orderErrorFor = (section: OrderSection) =>
+    orderError?.section === section ? (
+      <p className="error-text" role="alert">
+        {orderError.message}
+      </p>
+    ) : null;
 
   return (
     <>
       <header className="page-header">
         <h1>Cuentas</h1>
         <div className="row">
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              setOrdering((on) => !on);
-              setOrderError(null);
-            }}
-            disabled={data.accounts.length < 2 && !ordering}
-          >
-            {ordering ? "Listo" : "Ordenar"}
-          </button>
           <button type="button" className="btn" onClick={() => setModal({ kind: "account", account: null })}>
             Nueva cuenta
           </button>
@@ -164,29 +188,55 @@ export function CuentasView() {
       {error && <p className="error-text">{error}</p>}
 
       <section className="card" aria-label="Árbol de cuentas">
-        <p className="card-title">Árbol · valores en {cur}</p>
-        {ordering && (
+        <div className="section-head">
+          <p className="card-title">Cuentas de activos · valores en {cur}</p>
+          <button
+            type="button"
+            className="btn btn-small"
+            aria-label={ordering.activos ? "Listo, ordenar cuentas de activos" : "Ordenar cuentas de activos"}
+            aria-expanded={ordering.activos}
+            onClick={() => toggleOrdering("activos")}
+            disabled={assetCount < 2 && !ordering.activos}
+          >
+            {ordering.activos ? "Listo" : "Ordenar"}
+          </button>
+        </div>
+        {ordering.activos && (
           <p className="muted">
             Usa Subir y Bajar para cambiar el orden entre cuentas del mismo nivel. Las cuentas sincronizadas también se pueden mover.
           </p>
         )}
-        {orderError && (
-          <p className="error-text" role="alert">
-            {orderError}
-          </p>
-        )}
-        {data.roots.length === 0 ? (
+        {orderErrorFor("activos")}
+        {assetRoots.length === 0 ? (
           <p className="empty">
-            Aún no tienes cuentas. Empieza por una, por ejemplo tu billetera digital o tu banco, y agrega después sus cajitas o CDT.
+            {creditCount > 0
+              ? "Aún no tienes cuentas de activos. Tus tarjetas y créditos están en la sección Créditos."
+              : "Aún no tienes cuentas. Empieza por una, por ejemplo tu billetera digital o tu banco, y agrega después sus cajitas o CDT."}
           </p>
         ) : (
-          <AccountTree
-            nodes={data.roots}
-            nativeCurrency={cur}
-            onSelect={openAccount}
-            order={ordering ? { pending: orderPending, onMove: moveAccount } : undefined}
-          />
+          <AccountTree nodes={assetRoots} nativeCurrency={cur} onSelect={openAccount} order={assetOrder} />
         )}
+      </section>
+
+      <section className="card" aria-label="Créditos">
+        <div className="section-head">
+          <p className="card-title">Créditos · tarjetas y préstamos</p>
+          <button
+            type="button"
+            className="btn btn-small"
+            aria-label={ordering.creditos ? "Listo, ordenar créditos" : "Ordenar créditos"}
+            aria-expanded={ordering.creditos}
+            onClick={() => toggleOrdering("creditos")}
+            disabled={creditCount < 2 && !ordering.creditos}
+          >
+            {ordering.creditos ? "Listo" : "Ordenar"}
+          </button>
+        </div>
+        {ordering.creditos && (
+          <p className="muted">Usa Subir y Bajar para cambiar el orden entre créditos del mismo nivel.</p>
+        )}
+        {orderErrorFor("creditos")}
+        <CreditsSection credits={data.credits} accounts={data.accounts} nativeCurrency={cur} onSelect={openAccount} order={creditOrder} />
       </section>
 
       <section className="card" aria-label="Movimientos recientes">
