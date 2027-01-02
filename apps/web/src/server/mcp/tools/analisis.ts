@@ -33,7 +33,7 @@ const getPerformanceMetrics: McpReadTool<typeof AnalysisQuerySchema> = {
   module: "analisis",
   scope: "lino:read",
   description:
-    "Métricas del periodo: crecimiento por TWR, drawdown máximo y actual, CAGR (con 30 días o más), proyección a 1 año y previsión.",
+    "Métricas del periodo: indicadores de riesgo y rendimiento del patrimonio total y de cada cuenta (TWR, CAGR, volatilidad, Sharpe, Sortino, drawdown máximo con duración, Calmar, mejor y peor día, días positivos) con su tasa libre de riesgo y la fecha de la fuente; proyección a 1 año y previsión. Un indicador sin datos suficientes trae status insufficient con los días que faltan.",
   inputSchema: AnalysisQuerySchema,
   execute: async ({ tx, userId }, input) => {
     const nativeCurrency = await getNativeCurrency(tx, userId);
@@ -42,6 +42,7 @@ const getPerformanceMetrics: McpReadTool<typeof AnalysisQuerySchema> = {
       period: analysis.period,
       status: analysis.status,
       message: analysis.message,
+      risk: analysis.risk,
       metrics: analysis.metrics,
       forecast: analysis.forecast,
     };

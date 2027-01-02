@@ -8,6 +8,7 @@ import { TrendChart } from "@/modules/inicio/trend-chart";
 import { Money } from "@/shell/money";
 import { useSettings } from "@/shell/settings-context";
 import { AttributionTree } from "./attribution-tree";
+import { RiskSection } from "./risk-section";
 import { Waterfall } from "./waterfall";
 
 const PERIODS: { key: PeriodKey; label: string }[] = [
@@ -102,9 +103,12 @@ export function AnalisisView() {
       {error && <p className="error-text">{error}</p>}
 
       {data.status !== "ready" || data.change === null || data.startValue === null || data.endValue === null ? (
-        <section className="card" aria-label="Sin análisis">
-          <p className="empty">{data.message}</p>
-        </section>
+        <>
+          <section className="card" aria-label="Sin análisis">
+            <p className="empty">{data.message}</p>
+          </section>
+          <RiskSection risk={data.risk} />
+        </>
       ) : (
         <AnalysisReady data={data} cur={cur} hidden={settings.hideBalances} change={data.change} startValue={data.startValue} endValue={data.endValue} />
       )}
@@ -161,6 +165,8 @@ function AnalysisReady({
         </p>
       </section>
 
+      <RiskSection risk={data.risk} />
+
       <section className="card" aria-label="Cascada">
         <p className="card-title">Cascada del periodo</p>
         <Waterfall startValue={startValue} endValue={endValue} components={components} currency={cur} />
@@ -183,29 +189,7 @@ function AnalysisReady({
       )}
 
       {metrics && (
-        <section className="grid-cards" aria-label="Métricas">
-          <div className="card">
-            <p className="stat-label">Crecimiento del periodo</p>
-            <p className="stat-value">{formatPercent(metrics.twrPct, { signed: true })}</p>
-            <p className="muted" style={{ fontSize: 13 }}>
-              TWR: retorno sin contar aportes ni retiros.
-            </p>
-          </div>
-          <div className="card">
-            <p className="stat-label">Drawdown máximo</p>
-            <p className="stat-value">{formatPercent(metrics.maxDrawdownPct)}</p>
-          </div>
-          <div className="card">
-            <p className="stat-label">Drawdown actual</p>
-            <p className="stat-value">{formatPercent(metrics.currentDrawdownPct)}</p>
-          </div>
-          <div className="card">
-            <p className="stat-label">CAGR</p>
-            <p className="stat-value">{metrics.cagrPct !== null ? formatPercent(metrics.cagrPct, { signed: true }) : "—"}</p>
-            <p className="muted" style={{ fontSize: 13 }}>
-              {metrics.cagrPct !== null ? "Anualizado." : "Hacen falta 30 días de historial."}
-            </p>
-          </div>
+        <section className="grid-cards" aria-label="Proyección y previsión">
           <div className="card">
             <p className="stat-label">Proyección a 1 año</p>
             <p className="stat-value">
@@ -230,13 +214,6 @@ function AnalysisReady({
             </p>
           </div>
         </section>
-      )}
-
-      {metrics && metrics.skippedDays > 0 && (
-        <p className="muted" style={{ fontSize: 13 }}>
-          {metrics.skippedDays} {metrics.skippedDays === 1 ? "día" : "días"} sin retorno definido (saldo cero o negativo) se
-          tomaron como cero.
-        </p>
       )}
     </>
   );
