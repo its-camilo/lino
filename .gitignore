@@ -8,3 +8,9 @@ build
 coverage
 .turbo
 *.tsbuildinfo
+
+# iOS: el .xcodeproj lo genera XcodeGen; SwiftPM deja .build y .swiftpm.
+*.xcodeproj/
+xcuserdata/
+.build/
+.swiftpm/

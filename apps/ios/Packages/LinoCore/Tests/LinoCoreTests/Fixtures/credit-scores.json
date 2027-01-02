@@ -1,0 +1,37 @@
+{
+  "entries": [
+    {
+      "id": "a92bc327-8914-46a0-b83b-a4db844a1a5c",
+      "score": 720,
+      "recordedOn": "2026-06-01",
+      "source": "Bancolombia",
+      "createdAt": "2026-06-01T14:00:00.000Z",
+      "updatedAt": "2026-06-01T14:00:00.000Z"
+    },
+    {
+      "id": "49be7685-13f9-405e-ab96-60ad17146951",
+      "score": 745,
+      "recordedOn": "2026-12-01",
+      "source": "Bancolombia",
+      "createdAt": "2026-12-01T15:30:00.000Z",
+      "updatedAt": "2026-12-01T15:30:00.000Z"
+    }
+  ],
+  "current": {
+    "id": "49be7685-13f9-405e-ab96-60ad17146951",
+    "score": 745,
+    "recordedOn": "2026-12-01",
+    "source": "Bancolombia",
+    "createdAt": "2026-12-01T15:30:00.000Z",
+    "updatedAt": "2026-12-01T15:30:00.000Z"
+  },
+  "previous": {
+    "id": "a92bc327-8914-46a0-b83b-a4db844a1a5c",
+    "score": 720,
+    "recordedOn": "2026-06-01",
+    "source": "Bancolombia",
+    "createdAt": "2026-06-01T14:00:00.000Z",
+    "updatedAt": "2026-06-01T14:00:00.000Z"
+  },
+  "change": 25
+}

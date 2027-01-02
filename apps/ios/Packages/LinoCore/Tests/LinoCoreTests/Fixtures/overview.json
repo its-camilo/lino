@@ -1,0 +1,28 @@
+{
+  "period": { "key": "1M", "start": "2026-12-01", "end": "2026-12-31" },
+  "nativeCurrency": "COP",
+  "current": {
+    "grossBalance": "2250000.0000",
+    "totalDebt": "5150000.0000",
+    "netWorth": "-2900000.0000",
+    "availableCredit": "850000.0000",
+    "buyingPower": "3100000.0000"
+  },
+  "series": [
+    { "date": "2026-12-01", "grossBalance": "2200000.0000", "netWorth": "-2950000.0000", "buyingPower": "3050000.0000" },
+    { "date": "2026-12-31", "grossBalance": "2250000.0000", "netWorth": "-2900000.0000", "buyingPower": "3100000.0000" }
+  ],
+  "variation": {
+    "startValue": "-2950000.0000",
+    "endValue": "-2900000.0000",
+    "absoluteChange": "50000.0000",
+    "percentChange": "-1.69"
+  },
+  "forecast": {
+    "trend": "estable",
+    "monthlyChangePct": "0.40",
+    "projectedNetWorth": "-2888000.0000",
+    "yieldGrowth": { "balance": "200000.0000", "gain": "1750.0000" }
+  },
+  "trm": { "date": "2026-12-31", "rate": "3950.50", "source": "datos.gov.co" }
+}

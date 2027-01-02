@@ -207,3 +207,38 @@ Las referencias a artículos vienen de la especificación del proyecto (spec v1.
 ## Licencia
 
 MIT. Ver [LICENSE](./LICENSE).
+
+## App iOS (apps/ios)
+
+La app es SwiftUI para iOS 26, con Liquid Glass. El paquete `Packages/LinoCore` tiene los modelos, el formato de montos y las pruebas.
+
+### Requisitos
+
+- macOS con Xcode 26 o superior (iOS 26 SDK).
+- XcodeGen: `brew install xcodegen`.
+
+### Generar y abrir el proyecto
+
+```bash
+cd apps/ios
+xcodegen generate
+open Lino.xcodeproj
+```
+
+`Lino.xcodeproj` sale de `project.yml`, así que no se versiona. Vuelve a generarlo cada vez que cambies `project.yml`.
+
+### Firma y esquema
+
+- Bundle id: `com.itscamilo.lino`.
+- Esquema: `Lino`.
+- En Xcode, elige el target `Lino` → **Signing & Capabilities** → marca **Automatically manage signing** y selecciona tu **Team**. El repo no guarda identidades de firma.
+
+### Compilar y exportar el IPA
+
+1. Para probar, elige el esquema `Lino` y un simulador o tu iPhone, y pulsa **Run** (Debug).
+2. Para archivar, elige **Any iOS Device** y luego **Product → Archive** (Release).
+3. En el Organizer, pulsa **Distribute App**, elige el método (Development o Ad Hoc para instalar en tu equipo) y termina con **Export**. Xcode deja `Lino.ipa` en la carpeta que elijas.
+
+### Inicio de sesión
+
+La app usa el cliente OAuth nativo `lino-ios`, con redirect `com.itscamilo.lino:/callback`. El backend ya lo acepta gracias a la migración `0014_ios_oauth_client.sql`.

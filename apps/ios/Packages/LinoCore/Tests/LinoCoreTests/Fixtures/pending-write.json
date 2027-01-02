@@ -1,0 +1,19 @@
+{
+  "id": "2b26d3cd-2b2a-4c80-a9c3-50363be65645",
+  "actorType": "mcp_client",
+  "actorLabel": "Cliente MCP demo",
+  "toolName": "create_transaction",
+  "inputJson": {
+    "type": "expense",
+    "amount": "50000",
+    "currency": "COP",
+    "description": "Almuerzo demo",
+    "fromAccountId": "fc9b7a88-7005-4cdf-9e75-9cb0c6ab43e0",
+    "flags": [true, null, 1.5]
+  },
+  "summary": "Registrar gasto de 50.000 COP",
+  "status": "pending",
+  "auditLogId": null,
+  "createdAt": "2026-12-30T15:00:00.000Z",
+  "decidedAt": null
+}

@@ -1,0 +1,32 @@
+{
+  "thread": {
+    "id": "f1794575-18dd-4bd4-96c7-3e4f8c77f129",
+    "title": "¿Cuánto tengo en cajitas?",
+    "createdAt": "2026-12-30T14:00:00.000Z",
+    "updatedAt": "2026-12-30T14:05:00.000Z"
+  },
+  "messages": [
+    {
+      "id": "ea227513-7b0c-4ff0-a59a-2284982ce5b1",
+      "role": "user",
+      "content": "¿Cuánto tengo en cajitas?",
+      "toolCalls": null,
+      "createdAt": "2026-12-30T14:00:00.000Z"
+    },
+    {
+      "id": "bfb32149-c504-4915-ac2c-124d968e2196",
+      "role": "assistant",
+      "content": "Tienes 200.000 COP en cajitas. También dejé una propuesta de gasto pendiente.",
+      "toolCalls": [
+        { "name": "list_accounts", "status": "ok", "summary": "Cuentas consultadas" },
+        {
+          "name": "create_transaction",
+          "status": "pending_confirmation",
+          "summary": "Propuesta de gasto",
+          "proposalId": "b9ecf093-2273-4f7a-8c9f-22b39c1a2349"
+        }
+      ],
+      "createdAt": "2026-12-30T14:05:00.000Z"
+    }
+  ]
+}

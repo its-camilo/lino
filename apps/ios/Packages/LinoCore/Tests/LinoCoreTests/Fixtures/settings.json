@@ -1,0 +1,9 @@
+{
+  "displayName": "Persona demo",
+  "avatarUrl": null,
+  "nativeCurrency": "COP",
+  "theme": "buckme",
+  "hideBalances": false,
+  "aiConfirmWrites": true,
+  "riskFreeRateEa": "0.095000"
+}
