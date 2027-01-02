@@ -295,6 +295,8 @@ const userSettingsFields = {
   theme: ThemeSchema,
   hideBalances: z.boolean(),
   aiConfirmWrites: z.boolean(),
+  // Tasa libre de riesgo manual, E.A. como fracción. Null: se usa la automática.
+  riskFreeRateEa: RateSchema.nullable(),
 };
 
 export const UserSettingsSchema = z.object(userSettingsFields);
@@ -519,6 +521,75 @@ export const AnalysisSeriesPointSchema = z.object({
   buyingPower: DecimalSchema,
 });
 
+// Un indicador: su valor, "insufficient" con los días que faltan, o "na" (no aplica) con la razón.
+export type Indicator<T> =
+  | { status: "ok"; value: T }
+  | { status: "insufficient"; required: number; available: number }
+  | { status: "na"; reason: string };
+
+export function indicatorSchema<T extends z.ZodType>(value: T) {
+  return z.discriminatedUnion("status", [
+    z.object({ status: z.literal("ok"), value }),
+    z.object({
+      status: z.literal("insufficient"),
+      required: z.number().int().positive(),
+      available: z.number().int().nonnegative(),
+    }),
+    z.object({ status: z.literal("na"), reason: z.string() }),
+  ]);
+}
+
+// Indicadores de riesgo y rendimiento de un patrimonio o de una cuenta. Porcentajes y ratios como texto decimal.
+export const RiskIndicatorsSchema = z.object({
+  // Días con retorno definido, sin contar los intervalos de varios días.
+  returnDays: z.number().int().nonnegative(),
+  // Días de retorno de un solo día calendario: la muestra de volatilidad, Sharpe, Sortino y días positivos.
+  sampleDays: z.number().int().nonnegative(),
+  // Días sin retorno definido (sin capital al inicio del intervalo).
+  skippedDays: z.number().int().nonnegative(),
+  twr: indicatorSchema(DecimalSchema),
+  cagr: indicatorSchema(DecimalSchema),
+  volatility: indicatorSchema(DecimalSchema),
+  sharpe: indicatorSchema(DecimalSchema),
+  sortino: indicatorSchema(DecimalSchema),
+  maxDrawdown: indicatorSchema(
+    z.object({
+      pct: DecimalSchema,
+      // Caída actual desde el máximo del periodo.
+      currentPct: DecimalSchema,
+      // Null si no hubo caídas (pct 0,00 %).
+      peakDate: DateOnlySchema.nullable(),
+      recoveryDate: DateOnlySchema.nullable(),
+      ongoing: z.boolean(),
+      durationDays: z.number().int().nonnegative(),
+    }),
+  ),
+  calmar: indicatorSchema(DecimalSchema),
+  bestDay: indicatorSchema(z.object({ pct: DecimalSchema, date: DateOnlySchema })),
+  worstDay: indicatorSchema(z.object({ pct: DecimalSchema, date: DateOnlySchema })),
+  positiveDays: indicatorSchema(DecimalSchema),
+});
+export type RiskIndicatorsDto = z.infer<typeof RiskIndicatorsSchema>;
+
+// Tasa libre de riesgo usada en Sharpe y Sortino. Sin origen verificado, Sharpe y Sortino no aplican.
+export const RiskFreeRateSchema = z.object({
+  origin: z.enum(["manual", "superfinanciera", "none"]),
+  // Tasa E.A. en porcentaje, con 4 decimales. Null si no hay tasa.
+  annualPct: DecimalSchema.nullable(),
+  asOf: DateOnlySchema.nullable(),
+  source: z.string().nullable(),
+  reason: z.string().nullable(),
+});
+export type RiskFreeRateDto = z.infer<typeof RiskFreeRateSchema>;
+
+export const RiskSectionSchema = z.object({
+  riskFree: RiskFreeRateSchema,
+  total: RiskIndicatorsSchema,
+  // Solo cuentas que no son pasivos raíz. Orden alfabético.
+  accounts: z.array(z.object({ id: IdSchema, name: z.string(), indicators: RiskIndicatorsSchema })),
+});
+export type RiskSectionDto = z.infer<typeof RiskSectionSchema>;
+
 export const AnalysisResponseSchema = z.object({
   period: z.object({
     key: PeriodKeySchema,
@@ -548,6 +619,8 @@ export const AnalysisResponseSchema = z.object({
     })
     .nullable(),
   metrics: PerformanceMetricsSchema.nullable(),
+  // Indicadores de riesgo y rendimiento. Siempre presentes: sin historial, cada indicador sale como datos insuficientes.
+  risk: RiskSectionSchema,
   forecast: AnalysisForecastSchema.nullable(),
   series: z.array(AnalysisSeriesPointSchema),
 });

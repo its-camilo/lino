@@ -40,11 +40,14 @@ import {
   dailySnapshots,
   type DbTransaction,
 } from "@lino/db";
+import type { AccountTreeNodeDto } from "@/lib/dto";
 import { ACCOUNT_ORDER, buildAccountsResponse, listActiveAccounts } from "./accounts";
 import { buildVariationText, groupComponents } from "./analysis-text";
 import { sumDecimals } from "./accrual";
 import { loadFxRates } from "./fx";
-import { listCurrentHoldings, loadDayFlows } from "./snapshots";
+import { buildRiskSection, emptyRiskSection, type LiveDay, listRiskAccounts } from "./risk";
+import { resolveRiskFree } from "./risk-free";
+import { type DayFlows, emptyDayFlows, listCurrentHoldings, loadDayFlows } from "./snapshots";
 import { forecastWithYields, loadYieldContext, type YieldContext } from "./yields";
 
 const MS_PER_DAY = 86_400_000;
@@ -188,7 +191,12 @@ function unavailable(
   };
 }
 
-type BaseResponse = Pick<AnalysisResponse, "period" | "nativeCurrency" | "series" | "forecast">;
+type BaseResponse = Pick<AnalysisResponse, "period" | "nativeCurrency" | "series" | "forecast" | "risk">;
+
+// Todos los nodos del árbol en una lista plana.
+function treeNodes(nodes: readonly AccountTreeNodeDto[]): AccountTreeNodeDto[] {
+  return nodes.flatMap((node) => [node, ...treeNodes(node.children)]);
+}
 
 // Proyección a 1 año con cajitas y CDT. El resto del patrimonio usa su propia tasa (la de su historia) y cada
 // cuenta con rendimiento crece con la suya, sin contar dos veces. El flujo del resto descuenta los flujos externos
@@ -249,6 +257,8 @@ export async function buildAnalysis(
   const active = await listActiveAccounts(tx, userId);
   const rates = await loadFxRates(tx, today);
   const liveTree = buildAccountsResponse(active, rates, currency);
+  // Sin historial la sección de riesgo sale con datos insuficientes; con historial se llena al final.
+  const riskFree = await resolveRiskFree(tx, userId, currency, today);
 
   // Serie y previsión: las mismas que en Inicio.
   const stored = await tx
@@ -306,6 +316,7 @@ export async function buildAnalysis(
     nativeCurrency: currency,
     series,
     forecast,
+    risk: emptyRiskSection(riskFree.dto),
   };
 
   if (active.rows.length === 0) return unavailable(base, "sin_cuentas", NO_ACCOUNTS_MESSAGE);
@@ -392,8 +403,10 @@ export async function buildAnalysis(
 
   let todayNetExternal: Dec = dec("0");
   let todayYieldFlow: Dec = dec("0");
+  let todayFlows: DayFlows | null = null;
   if (live) {
     const dayFlows = await loadDayFlows(tx, userId, today, rates, currency);
+    todayFlows = dayFlows;
     todayNetExternal = dayFlows.netExternal;
     for (const [accountId, flow] of dayFlows.byAccount) {
       addFlow(flows, accountId, flow.external, flow.internal);
@@ -513,33 +526,35 @@ export async function buildAnalysis(
     components,
   });
 
-  // Métricas sobre los días guardados del periodo, más hoy en vivo si el periodo termina hoy.
-  const pointRows = await tx
-    .select({
-      date: dailySnapshots.date,
-      netWorth: dailySnapshots.netWorth,
-      netExternalFlow: dailySnapshots.netExternalFlow,
-    })
-    .from(dailySnapshots)
-    .where(
-      and(
-        eq(dailySnapshots.userId, userId),
-        gte(dailySnapshots.date, baseDate),
-        live ? lt(dailySnapshots.date, today) : lte(dailySnapshots.date, endDate),
-      ),
-    )
-    .orderBy(asc(dailySnapshots.date));
-  const points: PerformancePoint[] = pointRows.map((row) => ({
-    date: row.date,
-    netWorth: row.netWorth,
-    netExternalFlow: row.netExternalFlow,
-  }));
-  if (live) points.push({ date: today, netWorth: endNetWorth, netExternalFlow: toFixed(todayNetExternal, MONEY_SCALE) });
-  const totalMetrics = computePerformance(points);
-  const metrics = yields ? withYieldProjection(totalMetrics, points, yields, today, todayYieldFlow) : totalMetrics;
+  // Indicadores de riesgo y métricas: la misma serie del patrimonio total, con los ajustes de flujo.
+  const liveDay: LiveDay | null = live
+    ? {
+        netWorth: endNetWorth,
+        netExternal: todayNetExternal,
+        nodes: new Map(treeNodes(liveTree.roots).map((node) => [node.id, { own: node.ownBalanceNative, subtree: node.subtreeBalanceNative }])),
+        flows: todayFlows ?? emptyDayFlows(),
+      }
+    : null;
+  const risk = await buildRiskSection({
+    tx,
+    userId,
+    baseDate,
+    endDate,
+    live,
+    today,
+    nativeCurrency: currency,
+    rates,
+    liveDay,
+    accounts: await listRiskAccounts(tx, userId),
+    riskFree,
+  });
+  const totalMetrics = computePerformance(risk.totalPoints);
+  // La proyección usa la serie cruda: el resto del patrimonio no debe ver retiros ni aportes ficticios.
+  const metrics = yields ? withYieldProjection(totalMetrics, risk.projectionPoints, yields, today, todayYieldFlow) : totalMetrics;
 
   return {
     ...withDates,
+    risk: risk.section,
     status: "ready",
     message: null,
     startValue: baseTotals.netWorth,
@@ -555,7 +570,16 @@ export async function buildAnalysis(
       residual: result.residual,
     },
     metrics: metrics
-      ? { ...metrics, absoluteChange: result.change }
+      ? {
+          days: metrics.days,
+          absoluteChange: result.change,
+          twrPct: metrics.twrPct,
+          maxDrawdownPct: metrics.maxDrawdownPct,
+          currentDrawdownPct: metrics.currentDrawdownPct,
+          cagrPct: metrics.cagrPct,
+          projection: metrics.projection,
+          skippedDays: metrics.skippedDays,
+        }
       : null,
   };
 }

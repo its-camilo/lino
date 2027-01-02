@@ -106,9 +106,17 @@ export const userSettings = pgTable(
     theme: text("theme").default("claro").notNull(),
     hideBalances: boolean("hide_balances").default(false).notNull(),
     aiConfirmWrites: boolean("ai_confirm_writes").default(true).notNull(),
+    // Tasa E.A. manual para Sharpe y Sortino. Null: se usa la automática (0012_risk_free_rate.sql).
+    riskFreeRateEa: numeric("risk_free_rate_ea", { precision: 10, scale: 6 }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
-  (t) => [check("user_settings_theme_check", sql`${t.theme} IN ('claro', 'oscuro', 'buckme')`)],
+  (t) => [
+    check("user_settings_theme_check", sql`${t.theme} IN ('claro', 'oscuro', 'buckme')`),
+    check(
+      "user_settings_risk_free_rate_check",
+      sql`${t.riskFreeRateEa} IS NULL OR (${t.riskFreeRateEa} >= 0 AND ${t.riskFreeRateEa} <= 1)`,
+    ),
+  ],
 );
 
 // ---------- Cuentas (árbol) ----------

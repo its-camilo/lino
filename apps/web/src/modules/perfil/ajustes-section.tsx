@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import type { NativeCurrency, Theme } from "@lino/contracts";
 import { authClient } from "@/lib/auth-client";
 import { errorText } from "@/lib/api-client";
+import { fractionToPercentInput, percentToFraction } from "@/lib/format";
 import { THEME_LABELS } from "@/lib/theme";
 import { useSettings } from "@/shell/settings-context";
 
@@ -18,6 +19,9 @@ export function AjustesSection() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [riskInput, setRiskInput] = useState(
+    settings.riskFreeRateEa ? fractionToPercentInput(settings.riskFreeRateEa) : "",
+  );
 
   // Cada cambio se guarda al instante. El nombre se guarda con el botón porque es texto libre.
   const change = async (patch: Parameters<typeof update>[0], label: string) => {
@@ -41,6 +45,25 @@ export function AjustesSection() {
     setSaving(true);
     await change({ displayName: trimmed }, "Nombre guardado.");
     setSaving(false);
+  };
+
+  // La tasa manual se guarda como fracción E.A. Sin valor, el análisis usa la automática.
+  const saveRiskFree = async (event: FormEvent) => {
+    event.preventDefault();
+    const text = riskInput.trim();
+    const percent = Number(text.replace(",", "."));
+    if (text === "" || !Number.isFinite(percent) || percent < 0 || percent > 100) {
+      setError("Escribe una tasa entre 0 y 100.");
+      return;
+    }
+    setSaving(true);
+    await change({ riskFreeRateEa: percentToFraction(text) }, "Tasa libre de riesgo guardada.");
+    setSaving(false);
+  };
+
+  const useAutomaticRiskFree = async () => {
+    setRiskInput("");
+    await change({ riskFreeRateEa: null }, "Tasa libre de riesgo automática.");
   };
 
   const signOut = async () => {
@@ -144,6 +167,39 @@ export function AjustesSection() {
             <span />
           </label>
         </div>
+      </section>
+
+      <section className="card" aria-label="Tasa libre de riesgo">
+        <p className="card-title">Tasa libre de riesgo</p>
+        <p className="muted" style={{ fontSize: 13, marginBottom: 8 }}>
+          Se usa en Sharpe y Sortino. Para COP, sin valor manual, es la tasa overnight interbancaria de la
+          Superintendencia Financiera (datos.gov.co). Si escribes una tasa E.A., esa tiene prioridad.
+        </p>
+        <p style={{ fontSize: 13, marginBottom: 8 }}>
+          {settings.riskFreeRateEa
+            ? `Manual: ${fractionToPercentInput(settings.riskFreeRateEa)} % E.A.`
+            : settings.nativeCurrency === "COP"
+              ? "Automática: la de la Superintendencia Financiera para COP."
+              : `Sin tasa automática para ${settings.nativeCurrency}. Escribe una tasa E.A. para usar Sharpe y Sortino.`}
+        </p>
+        <form onSubmit={saveRiskFree} className="row" style={{ alignItems: "flex-end" }}>
+          <label className="field" style={{ flex: "1 1 200px" }}>
+            <span>Tasa E.A. (%)</span>
+            <input
+              className="input"
+              inputMode="decimal"
+              placeholder="Ej.: 12,5"
+              value={riskInput}
+              onChange={(e) => setRiskInput(e.target.value)}
+            />
+          </label>
+          <button type="submit" className="btn btn-primary" disabled={saving}>
+            Guardar tasa
+          </button>
+          <button type="button" className="btn" disabled={saving || !settings.riskFreeRateEa} onClick={useAutomaticRiskFree}>
+            Usar automática
+          </button>
+        </form>
       </section>
 
       {message && (

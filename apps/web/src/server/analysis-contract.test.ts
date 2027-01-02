@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AnalysisResponseSchema, type AnalysisResponse } from "@lino/contracts";
+import { computeRiskIndicators } from "@lino/core";
 
 // Respuesta mínima y válida: un nodo con hijo, uno con activos y otro con nota de desglose.
 const sample: AnalysisResponse = {
@@ -56,6 +57,11 @@ const sample: AnalysisResponse = {
     skippedDays: 0,
   },
   forecast: { trend: "positiva", monthlyChangePct: "2.10", projectedNetWorth: "1300000.0000", yieldGrowth: null },
+  risk: {
+    riskFree: { origin: "none", annualPct: null, asOf: null, source: null, reason: "Configúrala en Perfil → Ajustes." },
+    total: computeRiskIndicators([], null),
+    accounts: [],
+  },
   series: [{ date: "2027-03-01", grossBalance: "1000000.0000", netWorth: "1000000.0000", buyingPower: "1000000.0000" }],
 };
 

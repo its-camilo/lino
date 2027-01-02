@@ -25,6 +25,7 @@ function toSettingsDto(row: SettingsRow): UserSettings {
     theme: row.theme as Theme,
     hideBalances: row.hideBalances,
     aiConfirmWrites: row.aiConfirmWrites,
+    riskFreeRateEa: row.riskFreeRateEa,
   };
 }
 
@@ -87,6 +88,7 @@ export function updateSettings(
       if (input.theme !== undefined) set.theme = input.theme;
       if (input.hideBalances !== undefined) set.hideBalances = input.hideBalances;
       if (input.aiConfirmWrites !== undefined) set.aiConfirmWrites = input.aiConfirmWrites;
+      if (input.riskFreeRateEa !== undefined) set.riskFreeRateEa = input.riskFreeRateEa;
 
       await tx.update(userSettings).set(set).where(eq(userSettings.userId, userId));
       const after = await ensureRow(tx, userId, seed);

@@ -2,6 +2,7 @@ import { and, desc, eq, gte, isNull, lte, lt } from "drizzle-orm";
 import { type CurrencyCode, CurrencyCodeSchema, type DailySnapshot, type SnapshotsQuery } from "@lino/contracts";
 import {
   add,
+  addDays,
   convertAmount,
   dec,
   type Dec,
@@ -31,8 +32,6 @@ import type { AccountTreeNodeDto } from "@/lib/dto";
 import { buildAccountsResponse, listActiveAccounts } from "./accounts";
 import { loadFxRates } from "./fx";
 
-const MS_PER_DAY = 86_400_000;
-
 export interface AccountFlow {
   external: Dec;
   internal: Dec;
@@ -45,52 +44,64 @@ export interface DayFlows {
   byAccount: Map<string, AccountFlow>;
 }
 
-// Movimientos del día civil de Bogotá (medianoche local = 05:00 UTC).
+type TransactionRow = typeof transactions.$inferSelect;
+
+// Movimientos de los días civiles de Bogotá de [startDay, endDayExclusive). Medianoche local = 05:00 UTC.
 // El filtro por user_id es explícito: RLS no aísla si la conexión tiene BYPASSRLS.
-async function loadDayTransactions(tx: DbTransaction, userId: string, day: string) {
-  const start = Date.parse(`${day}T00:00:00-05:00`);
+export async function loadTransactionsInRange(
+  tx: DbTransaction,
+  userId: string,
+  startDay: string,
+  endDayExclusive: string,
+): Promise<TransactionRow[]> {
   return tx
     .select()
     .from(transactions)
     .where(
       and(
         eq(transactions.userId, userId),
-        gte(transactions.occurredAt, new Date(start)),
-        lt(transactions.occurredAt, new Date(start + MS_PER_DAY)),
+        gte(transactions.occurredAt, new Date(Date.parse(`${startDay}T00:00:00-05:00`))),
+        lt(transactions.occurredAt, new Date(Date.parse(`${endDayExclusive}T00:00:00-05:00`))),
       ),
     );
 }
 
-// Reglas de flujo del día, compartidas por el snapshot nocturno y el análisis de hoy.
+async function loadDayTransactions(tx: DbTransaction, userId: string, day: string): Promise<TransactionRow[]> {
+  return loadTransactionsInRange(tx, userId, day, addDays(day, 1));
+}
+
+export function emptyDayFlows(): DayFlows {
+  return { netExternal: dec("0"), byAccount: new Map() };
+}
+
+// Reglas de flujo, compartidas por el snapshot nocturno, el análisis de hoy y los días que faltaron.
 // Flujo externo: ingresos y gastos que cruzan la frontera de Lino. Los rendimientos no cuentan.
 // Flujo interno: transferencias entre cuentas propias (cada lado suma a su cuenta).
-export async function loadDayFlows(
-  tx: DbTransaction,
-  userId: string,
-  day: string,
+// Suma los movimientos dados a `flows`. Los montos por cuenta quedan en su moneda; el neto, en la nativa.
+export function addTransactionFlows(
+  flows: DayFlows,
+  txns: readonly TransactionRow[],
   rates: readonly FxRateLookup[],
   nativeCurrency: CurrencyCode,
-): Promise<DayFlows> {
-  let netExternal: Dec = dec("0");
-  const byAccount = new Map<string, AccountFlow>();
+): void {
   const flowOf = (id: string): AccountFlow => {
-    const existing = byAccount.get(id);
+    const existing = flows.byAccount.get(id);
     if (existing) return existing;
     const created: AccountFlow = { external: dec("0"), internal: dec("0") };
-    byAccount.set(id, created);
+    flows.byAccount.set(id, created);
     return created;
   };
 
-  for (const txn of await loadDayTransactions(tx, userId, day)) {
+  for (const txn of txns) {
     const amount = dec(txn.amount);
     const nativeAmount = dec(convertAmount(txn.amount, CurrencyCodeSchema.parse(txn.currency), nativeCurrency, rates));
 
     if (txn.type === "income" && txn.toAccountId) {
-      netExternal = add(netExternal, nativeAmount);
+      flows.netExternal = add(flows.netExternal, nativeAmount);
       const flow = flowOf(txn.toAccountId);
       flow.external = add(flow.external, amount);
     } else if ((txn.type === "expense" || txn.type === "fee") && txn.fromAccountId) {
-      netExternal = sub(netExternal, nativeAmount);
+      flows.netExternal = sub(flows.netExternal, nativeAmount);
       const flow = flowOf(txn.fromAccountId);
       flow.external = sub(flow.external, amount);
     } else if (txn.type === "transfer") {
@@ -104,8 +115,19 @@ export async function loadDayFlows(
       }
     }
   }
+}
 
-  return { netExternal, byAccount };
+// Flujos del día de Bogotá para el snapshot y para el análisis de hoy.
+export async function loadDayFlows(
+  tx: DbTransaction,
+  userId: string,
+  day: string,
+  rates: readonly FxRateLookup[],
+  nativeCurrency: CurrencyCode,
+): Promise<DayFlows> {
+  const flows = emptyDayFlows();
+  addTransactionFlows(flows, await loadDayTransactions(tx, userId, day), rates, nativeCurrency);
+  return flows;
 }
 
 // Valor de un holding en la moneda de la cuenta. Usa valueUsd y, si no hay, valueNative.
